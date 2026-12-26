@@ -21,6 +21,7 @@ try:
         save_chat_log,
         save_diagnosis,
     )
+    from backend.live_data import fetch_live_weather, fetch_official_agmarknet_mandis
     from backend.ml_engine import (
         CROP_ML_ENGINE,
         LEAF_DL_MODEL,
@@ -39,6 +40,7 @@ except ImportError:
         save_chat_log,
         save_diagnosis,
     )
+    from live_data import fetch_live_weather, fetch_official_agmarknet_mandis
     from ml_engine import (
         CROP_ML_ENGINE,
         LEAF_DL_MODEL,
@@ -76,6 +78,11 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if path == "/api/weather/live":
+            loc = qs.get("loc", ["Guntur"])[0]
+            self._send_json({"status": "success", **fetch_live_weather(loc)})
+            return
+
         if path == "/api/regions":
             self._send_json({"status": "success", "regions": CROP_ML_ENGINE.list_regions()})
             return
@@ -83,12 +90,19 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
         if path == "/api/market/mandis":
             crop = qs.get("crop", [None])[0]
             loc = qs.get("loc", [None])[0]
+            state = qs.get("state", [None])[0]
+            live_ag = fetch_official_agmarknet_mandis(state=state)
             rows = get_mandi_prices(crop=crop, loc=loc)
             for row in rows:
                 row["forecast"] = MANDI_FORECASTER.forecast(
                     row["modal_price"], row["msp"], row["arrivals_tonnes"], row["trend_7d"]
                 )
-            self._send_json({"status": "success", "mandis": rows})
+            self._send_json({
+                "status": "success",
+                "source": live_ag["source"],
+                "live_agmarknet": live_ag["records"] if live_ag["live"] else [],
+                "mandis": rows,
+            })
             return
 
         if path == "/api/market/schemes":
