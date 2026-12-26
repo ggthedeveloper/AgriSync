@@ -56,3 +56,9 @@ def test_govt_schemes_json_valid():
     items = json.loads((DATA_DIR / "india_govt_schemes.json").read_text(encoding="utf-8"))
     assert len(items) >= 5
     assert any(x["id"] == "pm_kisan" for x in items)
+
+def test_sqlite_init_and_mandi_seeding(tmp_path):
+    db = tmp_path / "test.db"
+    init_db(db)
+    mandis = get_mandi_prices(db_path=db)
+    assert len(mandis) >= 10
