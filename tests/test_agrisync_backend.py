@@ -38,3 +38,9 @@ def test_soil_crop_csv_exists_and_nonempty():
     assert csv_file.is_file()
     lines = csv_file.read_text(encoding="utf-8").splitlines()
     assert len(lines) >= 20
+
+def test_mandi_prices_csv_exists_and_nonempty():
+    csv_file = DATA_DIR / "india_mandi_prices.csv"
+    assert csv_file.is_file()
+    lines = csv_file.read_text(encoding="utf-8").splitlines()
+    assert len(lines) >= 10
