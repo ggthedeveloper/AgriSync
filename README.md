@@ -16,6 +16,12 @@ A modern agriculture-focused web application designed to assist farmers with sma
 - 📱 Responsive Design – Works across devices
 ---
 
+## 🧠 AI/ML/DL & Real Indian Data Stack
+- **Deep Learning Leaf Scanner:** `MLPClassifier(128, 64, 32)` + `PIL` vision feature extraction
+- **ML Crop & Yield Engine:** `RandomForestClassifier` + `GradientBoostingRegressor` trained on Indian ICAR soil/climate/MSP data
+- **Mandi Forecaster & SQLite:** `GradientBoostingRegressor` 7-day APMC price outlook + `sqlite3` persistence
+- **Gemini Agronomist:** Context-aware AI chat grounded in district soil & mandi MSP
+
 ## 🛠️ Tech Stack
 ### Frontend: 
 - React.js
