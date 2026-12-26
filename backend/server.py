@@ -17,6 +17,7 @@ try:
         analyze_image_quality_and_guidance,
         ask_rag_agronomist,
         get_cacp_msp_reference,
+        get_verified_schemes_response,
         get_verified_crop_advisory,
         list_verified_regions,
         search_verified_disease_symptoms,
@@ -50,6 +51,7 @@ except ImportError:
         analyze_image_quality_and_guidance,
         ask_rag_agronomist,
         get_cacp_msp_reference,
+        get_verified_schemes_response,
         get_verified_crop_advisory,
         list_verified_regions,
         search_verified_disease_symptoms,
@@ -197,11 +199,7 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/market/schemes":
-            self._send_json({
-                "status": "success",
-                "source": "Official Government of India Portals",
-                "schemes": get_govt_schemes(),
-            })
+            self._send_json({"status": "success", **get_verified_schemes_response()})
             return
 
         if path == "/api/diseases":

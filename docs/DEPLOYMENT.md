@@ -1,16 +1,11 @@
 # Deployment Guide
 
-## Important Architecture Note
-- **Vercel** hosts only the static Vite frontend (`dist/`). It does **not** deploy or run `backend/server.py`.
-- Deploy the Python backend separately using `render.yaml` or `Procfile` on a persistent Python host with disk storage for `AGRISYNC_DB_PATH`.
+## Architecture & Persistent Storage
+- **Vercel (`vercel.json`):** Hosts **only** the static Vite frontend (`dist/`). It does **not** run `backend/server.py`.
+- **Render (`render.yaml`):** Configured with `plan: starter` and an attached `1 GB` persistent disk (`mountPath: /var/data`) for `AGRISYNC_DB_PATH=/var/data/agrisync.db`.
+- **Why not Free Tier for SQLite?** Render's free tier uses an ephemeral filesystem that wipes SQLite farmer/farm records on every restart or redeploy.
+- **Estimated Render Cost:** Starter Web Service (~\$7/month) + 1 GB Persistent Disk (~\$0.25/month).
 
-## Required Environment Variables
-### Backend
-- `AGRISYNC_SECRET` — Strong random secret for signing session tokens.
-- `AGRISYNC_DB_PATH` — Persistent disk path for SQLite (e.g., `/var/data/agrisync.db`).
-- `AGRISYNC_ALLOWED_ORIGINS` — Comma-separated allowed frontend origins (e.g., `https://gg-agri-sync.vercel.app`).
-- `GEMINI_API_KEY` — Optional, for Gemini RAG phrasing.
-- `DATA_GOV_API_KEY` — Optional, for live `data.gov.in` AGMARKNET mandi rates.
-
-### Frontend (Vercel / Static Build)
-- `VITE_API_BASE_URL` — HTTPS URL of the deployed Python backend (leave empty for same-origin serving via `backend/server.py`).
+## Environment Variables
+- `AGRISYNC_SECRET`, `AGRISYNC_DB_PATH`, `AGRISYNC_ALLOWED_ORIGINS`, optional `GEMINI_API_KEY`, optional `DATA_GOV_API_KEY`.
+- Frontend build: `VITE_API_BASE_URL=https://<your-backend-host>`.

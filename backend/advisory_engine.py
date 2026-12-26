@@ -66,16 +66,54 @@ def load_diseases() -> List[Dict[str, Any]]:
     ]
 
 
-def load_schemes() -> List[Dict[str, Any]]:
-    p = DATA_DIR / "india_govt_schemes.json"
+def load_schemes(schemes_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    p = schemes_path or (DATA_DIR / "india_govt_schemes.json")
+    if not p.is_file():
+        return []
+    items = json.loads(p.read_text(encoding="utf-8"))
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    fresh = []
+    for s in items:
+        if not isinstance(s, dict):
+            continue
+        if not s.get("verified_fresh"):
+            continue
+        eff_until = str(s.get("effective_until") or "")
+        if eff_until and eff_until < today:
+            continue
+        if _is_specific_doc_url(str(s.get("portal", ""))) and s.get("last_verified_at"):
+            fresh.append(s)
+    return fresh
+
+
+def get_verified_schemes_response(schemes_path: Optional[Path] = None) -> Dict[str, Any]:
+    fresh = load_schemes(schemes_path=schemes_path)
+    if not fresh:
+        return {
+            "available": False,
+            "message": f"{UNAVAILABLE_MSG} Scheme guideline documents could not be freshly verified against live official portals.",
+            "schemes": [],
+            "retrieved_at": _now_iso(),
+        }
+    return {
+        "available": True,
+        "source": "Verified Government of India Scheme Guidelines",
+        "schemes": fresh,
+        "retrieved_at": _now_iso(),
+    }
+
+
+def load_doc_chunks(chunks_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    p = chunks_path or (DATA_DIR / "doc_chunks.json")
     if not p.is_file():
         return []
     items = json.loads(p.read_text(encoding="utf-8"))
     return [
-        s for s in items
-        if isinstance(s, dict)
-        and _is_specific_doc_url(str(s.get("portal", "")))
-        and s.get("publication_date") and s.get("effective_year") and s.get("geographical_coverage")
+        c for c in items
+        if isinstance(c, dict)
+        and isinstance(c.get("page_number"), int)
+        and _is_specific_doc_url(str(c.get("source_url", "")))
+        and len(str(c.get("text", ""))) >= 40
     ]
 
 
@@ -115,8 +153,6 @@ def get_verified_crop_advisory(
         }
 
     records = [r for r in (records_override if records_override is not None else load_verified_advisory_records()) if _has_valid_provenance(r)]
-
-    # Exact district AND exact state match required — never cross-match another state or district
     matches = [
         r for r in records
         if r["district"].strip().lower() == dist_q and r["state"].strip().lower() == state_q
@@ -129,7 +165,6 @@ def get_verified_crop_advisory(
             "retrieved_at": _now_iso(),
         }
 
-    # Strict season match — never substitute another season
     if season_q:
         matches = [r for r in matches if r["season"].strip().lower() == season_q]
         if not matches:
@@ -160,12 +195,7 @@ def get_verified_crop_advisory(
 def get_cacp_msp_reference(msp_path: Optional[Path] = None) -> Dict[str, Any]:
     p = msp_path or (DATA_DIR / "verified_msp.json")
     if not p.is_file():
-        return {
-            "available": False,
-            "message": f"{UNAVAILABLE_MSG} Official MSP dataset not found.",
-            "items": [],
-            "retrieved_at": _now_iso(),
-        }
+        return {"available": False, "message": f"{UNAVAILABLE_MSG} Official MSP dataset not found.", "items": [], "retrieved_at": _now_iso()}
     data = json.loads(p.read_text(encoding="utf-8"))
     if not data.get("verified_current") or not data.get("items"):
         return {
@@ -175,7 +205,7 @@ def get_cacp_msp_reference(msp_path: Optional[Path] = None) -> Dict[str, Any]:
             "marketing_season": data.get("marketing_season", "N/A"),
             "source_name": data.get("source_name", "CACP / GoI"),
             "source_url": data.get("source_url", "https://desagri.gov.in/"),
-            "message": f"{UNAVAILABLE_MSG} Current official GoI MSP rate is not verified for live display; verify on {data.get('source_url', 'https://desagri.gov.in/')}.",
+            "message": f"{UNAVAILABLE_MSG} Current official GoI MSP rate is not verified for live display.",
             "items": [],
             "retrieved_at": _now_iso(),
         }
@@ -215,17 +245,9 @@ def analyze_image_quality_and_guidance(image_base64: str) -> Dict[str, Any]:
         "automated_diagnosis_enabled": False,
         "chemical_dosage_disabled": True,
         "quality_ok": len(issues) == 0,
-        "image_metrics": {
-            "width": w,
-            "height": h,
-            "brightness": round(brightness, 3),
-            "sharpness_score": round(sharpness, 5),
-        },
+        "image_metrics": {"width": w, "height": h, "brightness": round(brightness, 3), "sharpness_score": round(sharpness, 5)},
         "quality_issues": issues,
-        "limitation_notice": (
-            "Automated image-based disease diagnosis and unverified chemical dosages are intentionally disabled. "
-            "Consult your district Krishi Vigyan Kendra (KVK) or Kisan Call Centre (1800-180-1551) before applying any pesticide."
-        ),
+        "limitation_notice": "Automated image-based disease diagnosis and unverified chemical dosages are intentionally disabled. Consult your district KVK or Kisan Call Centre (1800-180-1551).",
         "diseases_reference": load_diseases(),
         "retrieved_at": _now_iso(),
     }
@@ -235,17 +257,15 @@ def search_verified_disease_symptoms(crop: str = "", query: str = "") -> Dict[st
     items = load_diseases()
     cq = (crop or "").strip().lower()
     sq = (query or "").strip().lower()
-    filtered = []
-    for d in items:
-        if cq and cq not in d.get("crop", "").lower():
-            continue
-        if sq and sq not in (d.get("symptoms", "") + " " + d.get("disease", "")).lower():
-            continue
-        filtered.append(d)
+    filtered = [
+        d for d in items
+        if (not cq or cq in d.get("crop", "").lower())
+        and (not sq or sq in (d.get("symptoms", "") + " " + d.get("disease", "")).lower())
+    ]
     return {
         "available": len(filtered) > 0,
         "chemical_dosage_disabled": True,
-        "source": "DPPQS / ICAR KVK Reference (https://ppqs.gov.in/)",
+        "source": "DPPQS IPM Packages (https://ppqs.gov.in/)",
         "items": filtered,
         "advisory_note": "Chemical dosages are disabled pending CIB&RC label verification; consult KVK before spraying.",
         "retrieved_at": _now_iso(),
@@ -267,7 +287,11 @@ def _load_gemini_key() -> Optional[str]:
     return None
 
 
-def retrieve_verified_context(question: str, farm: Dict[str, Any]) -> List[Dict[str, str]]:
+def retrieve_verified_context(
+    question: str,
+    farm: Dict[str, Any],
+    chunks_override: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
     tokens = {
         t for t in re.findall(r"[a-z0-9\-]+", (question or "").lower())
         if len(t) >= 4 and t not in STOPWORDS
@@ -275,30 +299,33 @@ def retrieve_verified_context(question: str, farm: Dict[str, Any]) -> List[Dict[
     if not tokens:
         return []
 
-    citations: List[Dict[str, str]] = []
+    chunks = chunks_override if chunks_override is not None else load_doc_chunks()
+    scored = []
+    for c in chunks:
+        text_low = c["text"].lower()
+        title_low = c["doc_title"].lower()
+        matched = [tok for tok in tokens if tok in text_low or tok in title_low]
+        if len(matched) >= 2:
+            # Prefer passages with higher distinct token overlap and density
+            score = len(matched) * 10 + sum(text_low.count(tok) for tok in matched)
+            scored.append((score, matched, c))
 
-    for d in load_diseases():
-        hay = f"{d['crop']} {d['disease']} {d['symptoms']}".lower()
-        hits = sum(1 for tok in tokens if tok in hay)
-        if hits >= 2 or any(tok in d["disease"].lower() for tok in tokens):
-            citations.append({
-                "source_name": d["source_name"],
-                "source_url": d["source_url"],
-                "excerpt": f"{d['disease']} ({d['crop']}): {d['symptoms']} | {d['management_guidance']}",
-            })
-
-    for s in load_schemes():
-        hay = f"{s['id']} {s['name']} {s['benefit']} {s['eligibility']}".lower()
-        hits = sum(1 for tok in tokens if tok in hay)
-        if hits >= 2 or any(tok in s["name"].lower() for tok in tokens if len(tok) >= 5):
-            citations.append({
-                "source_name": s["name"],
-                "source_url": s["portal"],
-                "excerpt": f"{s['benefit']}. Eligibility: {s['eligibility']}",
-            })
-
-    # Require actual official source_url on every citation
-    return [c for c in citations if str(c.get("source_url", "")).startswith("https://")][:4]
+    scored.sort(key=lambda x: x[0], reverse=True)
+    citations: List[Dict[str, Any]] = []
+    for _score, matched, c in scored[:3]:
+        raw_txt = c["text"]
+        pos = min((raw_txt.lower().find(tok) for tok in matched if raw_txt.lower().find(tok) >= 0), default=0)
+        start = max(0, pos - 80)
+        excerpt = raw_txt[start:start + 360].strip()
+        citations.append({
+            "source_name": c["doc_title"],
+            "page_number": c["page_number"],
+            "publication_date": c["publication_date"],
+            "effective_year": c["effective_year"],
+            "source_url": c["source_url"],
+            "excerpt": excerpt,
+        })
+    return citations
 
 
 def ask_rag_agronomist(
@@ -313,35 +340,35 @@ def ask_rag_agronomist(
             "model": "rag-evidence-guard",
             "citations": [],
             "answer": (
-                "Insufficient verified evidence in AgriSync's indexed official documents for this question. "
+                "Insufficient verified evidence in AgriSync's downloaded official PDF passages for this question. "
                 "Please consult your district Krishi Vigyan Kendra (https://kvk.icar.gov.in/) or Kisan Call Centre (1800-180-1551)."
             ),
             "retrieved_at": _now_iso(),
         }
 
+    # Extractive source-grounded answer built directly from retrieved PDF pages
+    extractive_lines = [
+        f"- [{c['source_name']}, Page {c['page_number']} ({c['publication_date']})]: \"{c['excerpt']}\" ({c['source_url']})"
+        for c in citations
+    ]
+    extractive_answer = "Extractive Verified Document Passages:\n" + "\n".join(extractive_lines)
+
     key = _load_gemini_key()
-    if not key:
-        summary = "\n".join(f"- [{c['source_name']}]({c['source_url']}): {c['excerpt']}" for c in citations)
+    if not key or language == "en":
         return {
             "available": True,
-            "model": "verified-retrieval-only",
+            "model": "extractive-pdf-rag",
             "citations": citations,
-            "answer": f"Verified Knowledge Base Results (Language: {language}):\n{summary}",
+            "answer": extractive_answer,
             "retrieved_at": _now_iso(),
         }
 
-    lang_instr = "Respond in Hindi (Devanagari script)." if language == "hi" else (
-        f"Respond in language code '{language}' if supported, otherwise English." if language != "en" else "Respond in clear, simple English."
-    )
+    # Multilingual phrasing strictly constrained to extracted passages
     prompt = (
-        "You are AgriSync's Evidence-Grounded Indian Agricultural Assistant. "
-        f"{lang_instr} "
-        "STRICT RULES: Use ONLY the VERIFIED CITATIONS below. Do NOT recommend chemical pesticide dosages or fertilizer quantities not explicitly verified in the citations. "
-        "Include the official source URL for every claim. If evidence is insufficient, say so.\n\n"
-        f"VERIFIED CITATIONS:\n{json.dumps(citations, indent=2)}\n\n"
-        f"FARMER QUESTION: {question}"
+        f"Translate and summarize ONLY the following verified document passages into language '{language}'. "
+        "Do NOT add any external advice, pesticide dosages, or facts not present in the passages. Preserve page numbers and URLs.\n\n"
+        f"{extractive_answer}"
     )
-
     body = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
     for model_name in GEMINI_MODELS:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
@@ -349,29 +376,10 @@ def ask_rag_agronomist(
         try:
             with urllib.request.urlopen(req, timeout=12) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-            text = (
-                data.get("candidates", [{}])[0]
-                .get("content", {})
-                .get("parts", [{}])[0]
-                .get("text", "")
-                .strip()
-            )
+            text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
             if text:
-                return {
-                    "available": True,
-                    "model": f"{model_name} (RAG)",
-                    "citations": citations,
-                    "answer": text,
-                    "retrieved_at": _now_iso(),
-                }
+                return {"available": True, "model": f"{model_name} (Extractive-RAG)", "citations": citations, "answer": text, "retrieved_at": _now_iso()}
         except Exception:
             continue
 
-    summary = "\n".join(f"- {c['source_name']} ({c['source_url']}): {c['excerpt']}" for c in citations)
-    return {
-        "available": True,
-        "model": "verified-retrieval-fallback",
-        "citations": citations,
-        "answer": f"Verified Knowledge Base Results:\n{summary}",
-        "retrieved_at": _now_iso(),
-    }
+    return {"available": True, "model": "extractive-pdf-rag", "citations": citations, "answer": extractive_answer, "retrieved_at": _now_iso()}

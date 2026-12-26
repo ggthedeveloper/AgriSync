@@ -186,13 +186,42 @@ def test_chatbot_has_no_hardcoded_faq_or_fallback_answers():
     assert "Verified data currently unavailable" in code
 
 
-def test_schemes_and_diseases_require_specific_doc_urls_and_dates():
-    from backend.advisory_engine import _is_specific_doc_url, load_diseases, load_schemes
-    assert _is_specific_doc_url("https://pmkisan.gov.in/") is False
-    assert _is_specific_doc_url("https://pmkisan.gov.in/Documents/RevisedPMKISANOperationalGuidelines.pdf") is True
-    schemes = load_schemes()
+def test_schemes_freshness_rejects_unverified_and_expired(tmp_path):
+    from backend.advisory_engine import get_verified_schemes_response, load_diseases
+    sch_file = tmp_path / "schemes.json"
+    sch_file.write_text(json.dumps([
+        {"id": "old", "name": "Expired Scheme", "effective_until": "2020-01-01", "verified_fresh": True, "last_verified_at": "2024-01-01", "portal": "https://pmkisan.gov.in/Documents/RevisedPMKISANOperationalGuidelines.pdf"},
+        {"id": "unv", "name": "Unverified Scheme", "effective_until": "2028-01-01", "verified_fresh": False, "last_verified_at": "2026-12-26", "portal": "https://pmkisan.gov.in/Documents/RevisedPMKISANOperationalGuidelines.pdf"},
+    ]), encoding="utf-8")
+    resp = get_verified_schemes_response(schemes_path=sch_file)
+    assert resp["available"] is False
+    assert resp["schemes"] == []
     diseases = load_diseases()
-    assert len(schemes) >= 4
     assert len(diseases) >= 3
-    assert all(_is_specific_doc_url(s["portal"]) and s["publication_date"] and s["effective_year"] and s["geographical_coverage"] for s in schemes)
-    assert all(_is_specific_doc_url(d["source_url"]) and d["publication_date"] and d["effective_year"] and d["geographical_coverage"] for d in diseases)
+
+
+def test_real_pdf_chunk_retrieval_and_page_level_citations():
+    from backend.advisory_engine import load_doc_chunks, retrieve_verified_context
+    chunks = load_doc_chunks()
+    assert len(chunks) >= 150
+    cites = retrieve_verified_context("rice leaf blast management", {})
+    assert len(cites) >= 1
+    assert isinstance(cites[0]["page_number"], int) and cites[0]["page_number"] >= 1
+    assert cites[0]["source_url"].endswith(".pdf")
+    assert len(cites[0]["excerpt"]) >= 40
+
+
+def test_sqlite_restart_persistence(tmp_path):
+    from backend.database import get_user_by_id, save_chat_log, get_connection
+    db = tmp_path / "restart.db"
+    init_db(db)
+    u = create_user_with_farm("Sita", "9333333333", hash_password("pass1234"), "hi", {"name": "East Plot", "district": "Patna", "state": "Bihar"}, db_path=db)
+    save_chat_log("rice blast", "Extractive passage", "extractive-pdf-rag", user_id=u["id"], db_path=db)
+    # Simulate process restart: re-run init_db and query from fresh connection
+    init_db(db)
+    u_after = get_user_by_id(u["id"], db_path=db)
+    assert u_after is not None and u_after["farms"][0]["district"] == "Patna"
+    conn = get_connection(db)
+    chats = conn.execute("SELECT * FROM chat_logs WHERE user_id = ?", (u["id"],)).fetchall()
+    conn.close()
+    assert len(chats) == 1

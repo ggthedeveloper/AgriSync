@@ -2,41 +2,29 @@
   {
     "id": "pm_kisan",
     "name": "PM-KISAN Samman Nidhi",
-    "benefit": "Rs. 6,000 per year in three equal four-monthly installments of Rs. 2,000 (subject to eKYC and land-seeding verification)",
-    "eligibility": "Landholding farmer families subject to exclusion criteria in PM-KISAN Operational Guidelines",
+    "benefit": "Unverified: operational guideline PDF download failed TLS verification",
+    "eligibility": "Refer to official PM-KISAN portal for current eligibility",
     "publication_date": "2019-02-24",
-    "effective_year": "Ongoing (2024-25)",
-    "geographical_coverage": "All India (States and Union Territories)",
+    "effective_year": "Unverified for current cycle",
+    "effective_from": "2019-02-24",
+    "effective_until": "2025-03-31",
+    "last_verified_at": "2026-12-26T11:47:16.334664+00:00",
+    "verified_fresh": false,
+    "geographical_coverage": "All India",
     "portal": "https://pmkisan.gov.in/Documents/RevisedPMKISANOperationalGuidelines.pdf"
   },
   {
     "id": "pmfby",
     "name": "Pradhan Mantri Fasal Bima Yojana (PMFBY)",
-    "benefit": "Actuarial crop insurance against non-preventable natural risks; farmer premium capped at 2% (Kharif), 1.5% (Rabi), and 5% (annual commercial/horticultural crops)",
-    "eligibility": "Farmers cultivating notified crops in notified areas",
+    "benefit": "Unverified: operational guideline PDF endpoint returned HTML instead of PDF",
+    "eligibility": "Refer to official PMFBY portal for current notified crops and areas",
     "publication_date": "2020-02-01",
-    "effective_year": "Revamped Guidelines (2020-present)",
-    "geographical_coverage": "Participating Indian States and Union Territories",
+    "effective_year": "Unverified for current cycle",
+    "effective_from": "2020-02-01",
+    "effective_until": "2025-03-31",
+    "last_verified_at": "2026-12-26T11:47:16.334664+00:00",
+    "verified_fresh": false,
+    "geographical_coverage": "Participating Indian States and UTs",
     "portal": "https://pmfby.gov.in/pdf/New%20Revised_Operational_Guidelines_of_PMFBY.pdf"
-  },
-  {
-    "id": "kcc",
-    "name": "Modified Interest Subvention Scheme for Kisan Credit Card (KCC)",
-    "benefit": "Short-term crop loan interest subvention subject to RBI/GoI Master Circular terms and prompt repayment rules",
-    "eligibility": "Eligible farmers per RBI Master Circular on Interest Subvention Scheme",
-    "publication_date": "2024-07-01",
-    "effective_year": "FY 2024-25",
-    "geographical_coverage": "All India",
-    "portal": "https://www.rbi.org.in/CommonPerson/english/Scripts/Notification.aspx?Id=2412"
-  },
-  {
-    "id": "enam",
-    "name": "National Agriculture Market (e-NAM)",
-    "benefit": "Pan-India electronic trading portal linking participating APMC mandis for transparent price discovery",
-    "eligibility": "Farmers and FPOs registered at integrated e-NAM APMC mandis",
-    "publication_date": "2016-04-14",
-    "effective_year": "Ongoing",
-    "geographical_coverage": "Integrated APMC mandis across India",
-    "portal": "https://www.enam.gov.in/web/resources/enam-guidelines"
   }
 ]
