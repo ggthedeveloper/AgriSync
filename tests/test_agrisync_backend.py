@@ -156,3 +156,7 @@ def test_mandi_forecaster_returns_valid_outlook():
     res = MANDI_FORECASTER.forecast(modal_price=2350, msp=2300, arrivals_tonnes=1200, trend_7d=2.5)
     assert res["outlook"] in {"Bullish", "Stable", "Soft"}
     assert res["projected_modal_inr"] > 0
+
+def test_mandi_forecaster_soft_on_negative_trend():
+    res = MANDI_FORECASTER.forecast(modal_price=5000, msp=4500, arrivals_tonnes=2300, trend_7d=-3.8)
+    assert res["expected_change_pct"] < 1.0
