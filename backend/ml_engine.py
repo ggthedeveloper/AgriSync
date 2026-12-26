@@ -116,16 +116,16 @@ class LeafDiseaseDLModel:
 
 
 class CropYieldMLEngine:
-    """RandomForest suitability classifier + GradientBoosting yield regressor trained on ICAR Indian data."""
+    """RandomForest suitability classifier + GradientBoosting yield regressor trained strictly on real ICAR Indian regional data."""
 
-    SOILS = ["Black", "Alluvial", "Red", "Sandy"]
-    SEASONS = ["Kharif", "Rabi", "Zaid"]
+    SOILS = ["Black", "Alluvial", "Red", "Sandy", "Laterite", "Mountain"]
+    SEASONS = ["Kharif", "Rabi", "Zaid", "Annual"]
 
     def __init__(self) -> None:
         self.records: List[Dict[str, Any]] = []
         self.crop_msp: Dict[str, float] = {}
-        self.clf = RandomForestClassifier(n_estimators=160, random_state=42)
-        self.reg = GradientBoostingRegressor(n_estimators=140, random_state=42)
+        self.clf = RandomForestClassifier(n_estimators=180, random_state=42)
+        self.reg = GradientBoostingRegressor(n_estimators=150, random_state=42)
         self._load_and_train()
 
     def _encode_row(self, soil: str, season: str, n: float, p: float, k: float, temp: float, humidity: float, ph: float, rainfall: float) -> List[float]:
@@ -140,60 +140,98 @@ class CropYieldMLEngine:
         with csv_path.open("r", encoding="utf-8") as f:
             self.records = list(csv.DictReader(f))
 
-        rng = np.random.default_rng(42)
         X, y_crop, y_yield = [], [], []
         for row in self.records:
             crop = row["crop"]
             self.crop_msp[crop] = float(row["msp_inr"])
-            base_feat = self._encode_row(
+            feat = self._encode_row(
                 row["soil"], row["season"],
                 float(row["n"]), float(row["p"]), float(row["k"]),
                 float(row["temp"]), float(row["humidity"]), float(row["ph"]), float(row["rainfall"]),
             )
-            base_y = float(row["yield_q_ha"])
-            for _ in range(15):
-                jitter = np.array([
-                    0, 0,
-                    rng.normal(0, 6), rng.normal(0, 4), rng.normal(0, 4),
-                    rng.normal(0, 1.5), rng.normal(0, 4), rng.normal(0, 0.2), rng.normal(0, 45),
-                ])
-                X.append((np.array(base_feat) + jitter).tolist())
-                y_crop.append(crop)
-                y_yield.append(max(5.0, base_y + float(rng.normal(0, 1.8))))
+            X.append(feat)
+            y_crop.append(crop)
+            y_yield.append(float(row["yield_q_ha"]))
 
         self.clf.fit(np.array(X), np.array(y_crop))
         self.reg.fit(np.array(X), np.array(y_yield))
 
+    def list_regions(self) -> List[Dict[str, str]]:
+        seen = set()
+        out = []
+        for r in self.records:
+            key = (r["state"], r["district"])
+            if key not in seen:
+                seen.add(key)
+                out.append({"state": r["state"], "district": r["district"], "soil": r["soil"]})
+        return out
+
+    def match_location_records(self, loc: str) -> List[Dict[str, Any]]:
+        q = (loc or "").strip().lower()
+        if not q:
+            return []
+        exact = [r for r in self.records if r["district"].lower() == q or r["state"].lower() == q]
+        if exact:
+            return exact
+        return [r for r in self.records if q in r["district"].lower() or q in r["state"].lower()]
+
     def recommend(
         self,
-        soil: str = "Black",
-        season: str = "Kharif",
-        n: float = 90.0,
-        p: float = 48.0,
-        k: float = 45.0,
-        temp: float = 29.0,
-        humidity: float = 72.0,
-        ph: float = 7.1,
-        rainfall: float = 820.0,
+        loc: str = "",
+        soil: str = "",
+        season: str = "",
+        n: Optional[float] = None,
+        p: Optional[float] = None,
+        k: Optional[float] = None,
+        temp: Optional[float] = None,
+        humidity: Optional[float] = None,
+        ph: Optional[float] = None,
+        rainfall: Optional[float] = None,
         acres: float = 5.0,
         top_k: int = 5,
     ) -> List[Dict[str, Any]]:
         if not self.records:
             return []
-        feat = np.array([self._encode_row(soil, season, n, p, k, temp, humidity, ph, rainfall)])
+
+        loc_rows = self.match_location_records(loc)
+        ref = loc_rows[0] if loc_rows else self.records[0]
+
+        use_soil = soil or ref["soil"]
+        use_season = season or ref["season"]
+        use_n = float(n if n is not None else ref["n"])
+        use_p = float(p if p is not None else ref["p"])
+        use_k = float(k if k is not None else ref["k"])
+        use_temp = float(temp if temp is not None else ref["temp"])
+        use_hum = float(humidity if humidity is not None else ref["humidity"])
+        use_ph = float(ph if ph is not None else ref["ph"])
+        use_rain = float(rainfall if rainfall is not None else ref["rainfall"])
+
+        feat = np.array([self._encode_row(use_soil, use_season, use_n, use_p, use_k, use_temp, use_hum, use_ph, use_rain)])
         probs = self.clf.predict_proba(feat)[0]
         base_yield_ha = float(self.reg.predict(feat)[0])
         classes = list(self.clf.classes_)
 
-        ranked = sorted(zip(classes, probs), key=lambda x: x[1], reverse=True)[:top_k]
+        loc_crops = {r["crop"] for r in loc_rows}
+        loc_season_crops = {r["crop"] for r in loc_rows if r["season"].lower() == use_season.lower()}
+
+        scored = []
+        for crop, prob in zip(classes, probs):
+            bonus = 0.0
+            if crop in loc_season_crops:
+                bonus = 0.45
+            elif crop in loc_crops:
+                bonus = 0.25
+            scored.append((crop, float(prob) + bonus, float(prob)))
+
+        scored.sort(key=lambda x: x[1], reverse=True)
         results: List[Dict[str, Any]] = []
-        for crop, prob in ranked:
-            crop_rows = [r for r in self.records if r["crop"] == crop]
-            avg_y = sum(float(r["yield_q_ha"]) for r in crop_rows) / len(crop_rows)
-            pred_y_ha = round((avg_y * 0.7 + base_yield_ha * 0.3), 1)
+        for crop, combined, raw_prob in scored[:top_k]:
+            matching_rows = [r for r in loc_rows if r["crop"] == crop] or [r for r in self.records if r["crop"] == crop]
+            avg_y = sum(float(r["yield_q_ha"]) for r in matching_rows) / len(matching_rows)
+            pred_y_ha = round(avg_y if matching_rows and loc_rows and crop in loc_crops else (avg_y * 0.75 + base_yield_ha * 0.25), 1)
             msp = self.crop_msp.get(crop, 2500.0)
             est_rev_acre = round((pred_y_ha * 0.4047) * msp)
-            suitability = max(18, min(98, round(float(prob) * 100.0 + 38.0)))
+            suitability = max(25, min(98, round(combined * 100.0 if combined <= 0.98 else 92 + raw_prob * 6)))
             results.append({
                 "crop": crop,
                 "suitability_pct": suitability,
@@ -201,8 +239,10 @@ class CropYieldMLEngine:
                 "msp_inr_q": round(msp),
                 "est_gross_inr_acre": est_rev_acre,
                 "est_total_inr": round(est_rev_acre * max(1.0, acres)),
-                "season": season,
-                "soil": soil,
+                "season": use_season,
+                "soil": use_soil,
+                "region": f"{ref['district']}, {ref['state']}" if loc_rows else "All-India Calibrated",
+                "regional_match": crop in loc_crops,
             })
         return results
 
