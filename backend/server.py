@@ -76,9 +76,14 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if path == "/api/regions":
+            self._send_json({"status": "success", "regions": CROP_ML_ENGINE.list_regions()})
+            return
+
         if path == "/api/market/mandis":
             crop = qs.get("crop", [None])[0]
-            rows = get_mandi_prices(crop=crop)
+            loc = qs.get("loc", [None])[0]
+            rows = get_mandi_prices(crop=crop, loc=loc)
             for row in rows:
                 row["forecast"] = MANDI_FORECASTER.forecast(
                     row["modal_price"], row["msp"], row["arrivals_tonnes"], row["trend_7d"]
@@ -144,15 +149,16 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/recommend-crops":
             recs = CROP_ML_ENGINE.recommend(
-                soil=str(body.get("soil", "Black")),
-                season=str(body.get("season", "Kharif")),
-                n=float(body.get("n", 90.0)),
-                p=float(body.get("p", 48.0)),
-                k=float(body.get("k", 45.0)),
-                temp=float(body.get("temp", 29.0)),
-                humidity=float(body.get("humidity", 72.0)),
-                ph=float(body.get("ph", 7.1)),
-                rainfall=float(body.get("rainfall", 820.0)),
+                loc=str(body.get("loc", "")),
+                soil=str(body.get("soil", "")),
+                season=str(body.get("season", "")),
+                n=body.get("n"),
+                p=body.get("p"),
+                k=body.get("k"),
+                temp=body.get("temp"),
+                humidity=body.get("humidity"),
+                ph=body.get("ph"),
+                rainfall=body.get("rainfall"),
                 acres=float(body.get("acres", 5.0)),
             )
             if recs:
