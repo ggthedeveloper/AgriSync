@@ -11,7 +11,6 @@ import PayModal from "./components/PayModal";
 import UpGate from "./components/UpgradeGate";
 import Sidebar from "./components/Sidebar";
 import MarqueeBanner from "./components/MarqueeBanner";
-import VoiceAssistant from "./components/VoiceAssistant";
 import CallSupport from "./components/CallSupport";
 import { AIChatbot } from "./components/AIChatbot";
 
@@ -455,8 +454,7 @@ export default function App({ user, onLogout, initLang }) {
 
       {/* Floating tools */}
       <CallSupport th={th} L={L} dark={dark} />
-      <VoiceAssistant th={th} L={L} lang={lang} farm={farm} WT={WT} crops={crops} onNavigate={goTo} dark={dark} />
-      <AIChatbot lang={lang} th={th} />
+      <AIChatbot lang={lang} th={th} farm={farm} />
     </div>
   );
 }

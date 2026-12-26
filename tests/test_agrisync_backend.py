@@ -183,6 +183,7 @@ def test_chatbot_has_no_hardcoded_faq_or_fallback_answers():
     assert "faqResponses" not in code
     assert "generateResponse" not in code
     assert "Verified data currently unavailable" in code
+    assert not Path("src/components/VoiceAssistant.jsx").exists()
 
 
 def test_schemes_freshness_rejects_unverified_and_expired(tmp_path):
