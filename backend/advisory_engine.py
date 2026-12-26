@@ -29,8 +29,10 @@ STOPWORDS = {
     "the", "and", "for", "with", "that", "this", "what", "when", "where", "which",
     "how", "can", "should", "from", "about", "into", "your", "have", "best", "crop",
     "farm", "farming", "india", "indian", "please", "tell", "give", "need", "help",
+    "government", "farmers", "farmer", "ministry", "department", "program", "programme",
     "क्या", "कैसे", "कब", "में", "के", "की", "का", "को", "से", "है", "हैं", "और", "बताएं", "दें",
 }
+SCHEME_QUERY_TOKENS = {"scheme", "schemes", "yojana", "pm-kisan", "pmkisan", "pmfby", "kcc", "subsidy", "benefit", "benefits", "योजना", "सब्सिडी"}
 GENERIC_NON_EVIDENCE_TOKENS = {"water", "soil", "rain", "weather", "price", "loan", "subsidy", "market"}
 
 
@@ -341,16 +343,29 @@ def tokenize_bilingual_query(question: str, glossary: Optional[Dict[str, str]] =
     return list(dict.fromkeys(mapped)), unmapped_hi, has_unsupported_crop
 
 
+def _is_boilerplate_chunk(c: Dict[str, Any]) -> bool:
+    txt = str(c.get("text") or "").lower()
+    pg = int(c.get("page_number") or 0)
+    if pg <= 11 and any(k in txt for k in ("foreword", "preface", "contents", "working group", "citation :", "citation satyagopal")):
+        return True
+    if "acknowledgement" in txt or "table of contents" in txt:
+        return True
+    return False
+
+
 def retrieve_verified_context(
     question: str,
     farm: Dict[str, Any],
     chunks_override: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
+    raw_low = set(re.findall(r"[0-9a-zA-Z\u0900-\u097F\-]+", (question or "").lower()))
+    if raw_low & SCHEME_QUERY_TOKENS:
+        return []
+
     tokens, unmapped_hi, has_unsupported_crop = tokenize_bilingual_query(question)
     if has_unsupported_crop or not tokens:
         return []
 
-    # Never match purely generic single-word queries or queries with unmapped Hindi when no supported domain pair exists
     non_generic = [t for t in tokens if t not in GENERIC_NON_EVIDENCE_TOKENS]
     if len(non_generic) < 2:
         return []
@@ -362,9 +377,8 @@ def retrieve_verified_context(
 
     scored = []
     for c in chunks:
-        if not _has_valid_chunk_metadata(c):
+        if not _has_valid_chunk_metadata(c) or _is_boilerplate_chunk(c):
             continue
-        # Strict crop scope: never return rice/cotton pages when wheat is requested, etc.
         if requested_crops and c["supported_crop"].lower() not in requested_crops:
             continue
 
@@ -372,16 +386,20 @@ def retrieve_verified_context(
         title_low = c["doc_title"].lower()
         matched = [tok for tok in non_generic if tok in text_low or tok in title_low]
         specific_hits = [tok for tok in matched if tok not in SUPPORTED_CROPS]
-        if len(matched) >= 2 and (len(specific_hits) >= 1 or requested_crops):
-            score = len(matched) * 10 + sum(text_low.count(tok) for tok in matched)
-            scored.append((score, matched, c))
+        if len(matched) >= 2 and len(specific_hits) >= 1:
+            score = len(matched) * 10 + sum(text_low.count(tok) for tok in specific_hits)
+            scored.append((score, specific_hits or matched, c))
 
     scored.sort(key=lambda x: x[0], reverse=True)
     citations: List[Dict[str, Any]] = []
     for _score, matched, c in scored[:3]:
         raw_txt = c["text"]
         pos = min((raw_txt.lower().find(tok) for tok in matched if raw_txt.lower().find(tok) >= 0), default=0)
-        start = max(0, pos - 80)
+        start = max(0, pos - 60)
+        if start > 0:
+            sp = raw_txt.find(" ", start)
+            if sp != -1 and sp < start + 25:
+                start = sp + 1
         excerpt = raw_txt[start:start + 360].strip()
         citations.append({
             "source_name": c["doc_title"],
@@ -401,6 +419,23 @@ def ask_rag_agronomist(
     farm: Dict[str, Any],
     language: str = "en",
 ) -> Dict[str, Any]:
+    raw_low = set(re.findall(r"[0-9a-zA-Z\u0900-\u097F\-]+", (question or "").lower()))
+    if raw_low & SCHEME_QUERY_TOKENS:
+        sch = get_verified_schemes_response()
+        if not sch["available"]:
+            return {
+                "available": False,
+                "evidence_only": True,
+                "supported_crops": sorted(SUPPORTED_CROPS),
+                "model": "scheme-freshness-guard",
+                "citations": [],
+                "answer": (
+                    "Verified government scheme guideline documents (PM-KISAN, PMFBY, KCC, e-NAM) are currently unavailable in AgriSync's local document store because live official scheme PDFs could not be freshly verified. "
+                    "Please check official portals directly: https://pmkisan.gov.in/ , https://pmfby.gov.in/ , https://www.enam.gov.in/"
+                ),
+                "retrieved_at": _now_iso(),
+            }
+
     citations = retrieve_verified_context(question, farm)
     if not citations:
         return {

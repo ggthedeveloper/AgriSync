@@ -298,3 +298,13 @@ def test_scheme_freshness_rejects_stale_verification_timestamp(tmp_path):
         }
     ]), encoding="utf-8")
     assert load_schemes(schemes_path=f, max_age_days=90) == []
+
+
+def test_scheme_query_never_leaks_ipm_foreword():
+    from backend.advisory_engine import ask_rag_agronomist, retrieve_verified_context
+    assert retrieve_verified_context("government scheme for farmers?", {}) == []
+    res = ask_rag_agronomist("government scheme for farmers?", {}, language="en")
+    assert res["available"] is False
+    assert res["citations"] == []
+    assert "wheat.pdf" not in res["answer"]
+    assert "unavailable" in res["answer"].lower()
