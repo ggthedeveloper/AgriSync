@@ -14,7 +14,17 @@ export async function postJSON(url, payload, timeoutMs = 10000) {
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    if (!resp.ok) {
+      let msg = "";
+      try {
+        const errJson = await resp.json();
+        msg = errJson?.message || "";
+      } catch {}
+      const err = new Error(msg || `HTTP ${resp.status}`);
+      err.status = resp.status;
+      err.serverMessage = msg;
+      throw err;
+    }
     return await resp.json();
   } finally {
     clearTimeout(timer);
@@ -26,7 +36,17 @@ export async function getJSON(url, timeoutMs = 5000) {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const resp = await fetch(resolveUrl(url), { signal: controller.signal });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    if (!resp.ok) {
+      let msg = "";
+      try {
+        const errJson = await resp.json();
+        msg = errJson?.message || "";
+      } catch {}
+      const err = new Error(msg || `HTTP ${resp.status}`);
+      err.status = resp.status;
+      err.serverMessage = msg;
+      throw err;
+    }
     return await resp.json();
   } finally {
     clearTimeout(timer);

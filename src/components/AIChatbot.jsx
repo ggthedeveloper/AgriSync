@@ -52,8 +52,13 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     return savedLang && AI_COPY[savedLang] ? savedLang : (AI_COPY[lang] ? lang : "en");
   });
   const [messages, setMessages] = useState(() => {
-    const saved = S.get("chatbot_messages");
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = S.get("chatbot_messages");
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   });
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -82,8 +87,10 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
   const speakingRef = useRef(false);
   const turnLockRef = useRef(false);
   const aiLangRef = useRef(aiLang);
+  const prevAppLangRef = useRef(lang);
   const ttsTimerRef = useRef(null);
   const rearmTimerRef = useRef(null);
+  const fatalMicErrRef = useRef(false);
 
   messagesRef.current = messages;
   liveModeRef.current = liveMode;
@@ -95,12 +102,23 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
   const activeLangMeta = AI_LANGS.find((l) => l.code === aiLang) || AI_LANGS[0];
 
   useEffect(() => {
-    if (lang && AI_COPY[lang] && lang !== aiLangRef.current) {
-      setAiLang(lang);
-      aiLangRef.current = lang;
-      S.set("ai_lang", lang);
+    if (lang && lang !== prevAppLangRef.current) {
+      prevAppLangRef.current = lang;
+      if (AI_COPY[lang] && lang !== aiLangRef.current) {
+        setAiLang(lang);
+        aiLangRef.current = lang;
+        S.set("ai_lang", lang);
+      }
     }
   }, [lang]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.speechSynthesis) return;
+    try { window.speechSynthesis.getVoices?.(); } catch {}
+    const onVoices = () => { try { window.speechSynthesis.getVoices?.(); } catch {} };
+    window.speechSynthesis.addEventListener?.("voiceschanged", onVoices);
+    return () => window.speechSynthesis.removeEventListener?.("voiceschanged", onVoices);
+  }, []);
 
   useEffect(() => {
     msgEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -150,6 +168,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     if (liveRecRef.current) return;
 
     try {
+      fatalMicErrRef.current = false;
       const r = new SR();
       r.continuous = false;
       r.interimResults = true;
@@ -184,10 +203,23 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
         liveRecRef.current = null;
         setListening(false);
         if (code === "not-allowed" || code === "service-not-allowed") {
+          fatalMicErrRef.current = true;
           setMicMuted(true);
           micMutedRef.current = true;
           setLiveState("error");
           setLiveError("Microphone access denied. Allow mic permission or type below.");
+        } else if (code === "audio-capture" || code === "language-not-supported" || code === "network") {
+          fatalMicErrRef.current = true;
+          setMicMuted(true);
+          micMutedRef.current = true;
+          setLiveState("paused");
+          setLiveError(
+            code === "audio-capture"
+              ? "No working microphone detected. Connect a mic or type below."
+              : code === "network"
+              ? "Speech recognition needs network access. Type below meanwhile."
+              : "Browser speech recognition isn't available for this language; type below."
+          );
         }
       };
 
@@ -195,7 +227,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
         liveRecRef.current = null;
         setListening(false);
         setInterimText("");
-        if (liveModeRef.current && !micMutedRef.current && !turnLockRef.current && !speakingRef.current && !loadingRef.current) {
+        if (!fatalMicErrRef.current && liveModeRef.current && !micMutedRef.current && !turnLockRef.current && !speakingRef.current && !loadingRef.current) {
           rearmTimerRef.current = setTimeout(() => {
             rearmTimerRef.current = null;
             startLiveListening();
@@ -319,8 +351,8 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
         replyText = data.answer;
       }
       citationsList = Array.isArray(data?.citations) ? data.citations : [];
-    } catch {
-      replyText = UNAVAILABLE_MSG;
+    } catch (err) {
+      replyText = err?.serverMessage ? err.serverMessage : UNAVAILABLE_MSG;
     }
 
     setMessages((prev) => [...prev, { role: "bot", text: replyText, citations: citationsList, timestamp: Date.now() }]);
@@ -670,6 +702,10 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
                     fontSize: 11.5,
                     fontWeight: 700,
                     cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    textAlign: "center",
                   }}
                 >
                   {micMuted ? T.resumeMic : T.muteMic}
@@ -686,6 +722,10 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
                     fontSize: 11.5,
                     fontWeight: 700,
                     cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    textAlign: "center",
                   }}
                 >
                   {T.tapToSpeak}
@@ -702,6 +742,10 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
                     fontSize: 11.5,
                     fontWeight: 700,
                     cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    textAlign: "center",
                   }}
                 >
                   {T.endCall}

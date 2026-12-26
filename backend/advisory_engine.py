@@ -33,7 +33,10 @@ STOPWORDS = {
     "government", "farmers", "farmer", "ministry", "department", "program", "programme",
     "क्या", "कैसे", "कब", "में", "के", "की", "का", "को", "से", "है", "हैं", "और", "बताएं", "दें",
 }
-SCHEME_QUERY_TOKENS = {"scheme", "schemes", "yojana", "pm-kisan", "pmkisan", "pmfby", "kcc", "subsidy", "benefit", "benefits", "योजना", "सब्सिडी"}
+SCHEME_QUERY_TOKENS = {
+    "scheme", "schemes", "yojana", "pm-kisan", "pmkisan", "pmfby", "kcc", "subsidy", "benefit", "benefits",
+    "योजना", "सब्सिडी", "పథకం", "திட்டம்", "ಯೋಜನೆ", "প্রকল্প", "યોજના", "ਸਕੀਮ", "പദ്ധതി",
+}
 GENERIC_NON_EVIDENCE_TOKENS = {"water", "soil", "rain", "weather", "price", "loan", "subsidy", "market"}
 
 
@@ -352,7 +355,7 @@ REGIONAL_CROP_GLOSSARY = {
 
 GREETING_WORDS = {
     "hi", "hello", "hey", "namaste", "namaskar", "hlo",
-    "नमस्ते", "नमस्कार", "నమస్కారం", "వணక్కం", "வணக்கம்", "ನಮಸ್ಕಾರ", "নমস্কার", "નમસ્તે", "ਸਤ", "स्री", "നമസ്കാരം",
+    "नमस्ते", "नमस्कार", "నమస్కారం", "వணక్కం", "வணக்கம்", "ನಮಸ್ಕಾರ", "নমস্কার", "નમસ્તે", "ਸਤ", "ਸ੍ਰੀ", "ਅਕਾਲ", "നമസ്കാരം",
 }
 
 WEATHER_WORDS = {
@@ -614,9 +617,11 @@ def ask_rag_agronomist(
             from backend.live_data import fetch_live_weather
         except ImportError:
             from live_data import fetch_live_weather
-        loc = str((farm or {}).get("loc") or (farm or {}).get("district") or "").strip()
+        city_m = re.search(r"\b(?:in|at|for|of)\s+([A-Za-z][A-Za-z ]{2,28})$", q_trim.rstrip("?!."))
+        query_city = city_m.group(1).strip() if city_m else ""
+        loc = query_city or str((farm or {}).get("loc") or (farm or {}).get("district") or "").strip()
         if loc:
-            w = fetch_live_weather(loc, state=str((farm or {}).get("state") or ""))
+            w = fetch_live_weather(loc, state="" if query_city else str((farm or {}).get("state") or ""))
             if w.get("available"):
                 rain_tip = "Consider delaying spraying if rain is likely." if w.get("r", 0) > 40 else "Good dry conditions for routine field work."
                 weather_en = (
@@ -628,7 +633,7 @@ def ask_rag_agronomist(
                 if lang_code != "en" and _load_gemini_key():
                     w_prompt = (
                         f"Translate and present ONLY these exact verified live weather measurements naturally in {target_lang_name}. "
-                        f"{voice_style}Do NOT alter any number, city name, or forecast condition.\n\n"
+                        f"{voice_style}Use only the target script cleanly. Do NOT alter any number, city name, or forecast condition.\n\n"
                         f"WEATHER FACTS:\n{weather_en}\n\nUSER QUESTION: {q_trim}"
                     )
                     gem_w = _call_gemini(w_prompt)
@@ -645,6 +650,17 @@ def ask_rag_agronomist(
                     "answer": weather_answer,
                     "retrieved_at": w["retrieved_at"],
                 }
+        return {
+            "available": False,
+            "evidence_only": True,
+            "model": "live-weather-guard",
+            "citations": [],
+            "answer": "Please select your district in your farm profile (or ask e.g. 'weather in Pune') so I can fetch verified live weather.",
+            "retrieved_at": _now_iso(),
+        }
+
+    history_note = "Do NOT repeat greetings if RECENT CONVERSATION already exists. " if history_ctx else ""
+    script_note = f"Write strictly in {target_lang_name} using clean script without mixing scripts. " if lang_code != "en" else ""
 
     # 3. Check local DPPQS PDF RAG first
     citations = retrieve_verified_context(q_trim, farm)
@@ -653,7 +669,7 @@ def ask_rag_agronomist(
         if _load_gemini_key():
             prompt = (
                 f"You are AgriSync's friendly agricultural assistant. Respond naturally and clearly in {target_lang_name}. "
-                f"{voice_style}"
+                f"{script_note}{history_note}{voice_style}"
                 "Summarize ONLY the verified DPPQS official passages below clearly for a farmer. Do NOT invent chemical dosages not in the passages.\n\n"
                 f"PASSAGES:\n{json.dumps(citations[:2], indent=2)}{history_ctx}\n\nQUESTION: {q_trim}"
             )
@@ -718,7 +734,7 @@ def ask_rag_agronomist(
 
     prompt = (
         f"You are AgriSync, a helpful, concise Indian assistant. Respond naturally and clearly in {target_lang_name} in 2-4 simple sentences. "
-        f"{voice_style}"
+        f"{script_note}{history_note}{voice_style}"
         "Do NOT invent unverified chemical pesticide dosages. For Indian government schemes, note to verify current rules at official govt portals."
         f"{web_ctx}{history_ctx}\n\nUSER QUESTION: {q_trim}"
     )

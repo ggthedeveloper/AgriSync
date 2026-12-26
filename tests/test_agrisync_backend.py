@@ -390,3 +390,13 @@ def test_multilingual_chat_and_voice_greetings_weather_and_rag(monkeypatch):
     assert w_res["model"] == "live-open-meteo"
     assert "Tamil (தமிழ் script)" in captured["prompts"][0]
     assert "31°C" in captured["prompts"][0]
+
+    # Punjabi Gurmukhi greeting + missing-location weather guard + query city extraction
+    pa_greet = ask_rag_agronomist("ਸਤ ਸ੍ਰੀ ਅਕਾਲ", {"loc": "Ludhiana"}, language="pa")
+    assert pa_greet["model"] == "greeting-assistant" and "Ludhiana" in pa_greet["answer"]
+
+    no_loc_weather = ask_rag_agronomist("weather today", {}, language="en")
+    assert no_loc_weather["model"] == "live-weather-guard" and no_loc_weather["available"] is False
+
+    city_weather = ask_rag_agronomist("weather in Pune", {}, language="en")
+    assert city_weather["model"] == "live-open-meteo" and city_weather["available"] is True
