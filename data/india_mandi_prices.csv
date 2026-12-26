@@ -1,11 +1,30 @@
 mandi,district,state,crop,min_price,modal_price,max_price,msp,arrivals_tonnes,trend_7d
 Guntur APMC,Guntur,Andhra Pradesh,Paddy,2240,2325,2410,2300,1420,2.1
 Guntur APMC,Guntur,Andhra Pradesh,Cotton,6980,7210,7450,7121,980,3.4
+Vijayawada APMC,Vijayawada,Andhra Pradesh,Paddy,2210,2310,2390,2300,1180,1.6
 Kurnool APMC,Kurnool,Andhra Pradesh,Groundnut,6450,6820,7100,6783,610,1.8
+Warangal APMC,Warangal,Telangana,Cotton,7010,7240,7480,7121,1050,2.4
+Hyderabad Bowenpally,Hyderabad,Telangana,Maize,2160,2265,2350,2225,840,1.5
 Ludhiana Grain Market,Ludhiana,Punjab,Wheat,2400,2460,2540,2425,2150,1.5
 Karnal Anaj Mandi,Karnal,Haryana,Paddy,2280,2360,2480,2300,1890,2.8
+Azadpur Mandi,Delhi,Delhi,Wheat,2410,2480,2560,2425,1340,1.9
+Jaipur Muhana Mandi,Jaipur,Rajasthan,Bajra,2540,2650,2760,2625,790,1.4
+Kota Bhamashah Mandi,Kota,Rajasthan,Mustard,5720,5980,6210,5950,870,3.1
 Indore Mandi,Indore,Madhya Pradesh,Soybean,4650,4890,5120,4892,1640,-0.9
+Bhopal Krishi Mandi,Bhopal,Madhya Pradesh,Wheat,2390,2445,2520,2425,1290,1.2
 Nagpur Cotton Market,Nagpur,Maharashtra,Cotton,7010,7290,7520,7121,1120,2.6
-Kota BhamaShah Mandi,Kota,Rajasthan,Mustard,5720,5980,6210,5950,870,3.1
-Davanagere APMC,Davanagere,Karnataka,Maize,2150,2245,2340,2225,1310,1.2
+Pune Market Yard,Pune,Maharashtra,Jowar,3280,3410,3550,3371,690,1.3
 Rajkot APMC,Rajkot,Gujarat,Groundnut,6610,6940,7250,6783,1040,2.9
+Surat APMC,Surat,Gujarat,Sugarcane,330,355,380,340,1520,1.1
+Davanagere APMC,Davanagere,Karnataka,Maize,2150,2245,2340,2225,1310,1.2
+Bengaluru Yeshwanthpur,Bengaluru,Karnataka,Ragi,4180,4320,4490,4290,540,2.0
+Chennai Koyambedu,Chennai,Tamil Nadu,Paddy,2260,2345,2430,2300,980,1.7
+Kochi Ernakulam Market,Kochi,Kerala,Paddy,2290,2380,2470,2300,460,1.5
+Patna Musallahpur,Patna,Bihar,Paddy,2190,2295,2375,2300,1150,0.9
+Lucknow Naveen Mandi,Lucknow,Uttar Pradesh,Wheat,2380,2435,2510,2425,1680,1.4
+Kolkata Posta Market,Kolkata,West Bengal,Paddy,2230,2330,2420,2300,1390,1.8
+Raipur Krishi Mandi,Raipur,Chhattisgarh,Paddy,2220,2315,2400,2300,1470,1.6
+Bhubaneswar Unit-1,Bhubaneswar,Odisha,Paddy,2210,2305,2390,2300,920,1.2
+Guwahati Fancy Bazar,Guwahati,Assam,Paddy,2240,2340,2430,2300,670,2.0
+Shimla Dhalli Mandi,Shimla,Himachal Pradesh,Apple,6800,7650,8400,7500,520,3.2
+Srinagar Parimpora,Srinagar,Jammu & Kashmir,Apple,7100,7850,8600,7500,610,3.5
