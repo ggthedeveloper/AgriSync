@@ -90,3 +90,9 @@ def test_sqlite_diagnosis_persistence(tmp_path):
     assert row_id >= 1
     recent = get_recent_diagnoses(limit=5, db_path=db)
     assert len(recent) == 1 and recent[0]["crop"] == "Paddy"
+
+def test_sqlite_advisory_persistence(tmp_path):
+    db = tmp_path / "test.db"
+    init_db(db)
+    row_id = save_advisory("Guntur", "Black", "Kharif", "Cotton", 88.0, db_path=db)
+    assert row_id >= 1
