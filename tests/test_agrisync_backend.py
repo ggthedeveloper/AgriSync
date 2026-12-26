@@ -1,0 +1,28 @@
+import io
+from PIL import Image
+from backend.config import DATA_DIR, DEFAULT_HOST, DEFAULT_PORT, GEMINI_MODELS
+from backend.database import (
+    get_govt_schemes,
+    get_mandi_prices,
+    get_recent_diagnoses,
+    init_db,
+    save_advisory,
+    save_chat_log,
+    save_diagnosis,
+)
+from backend.ml_engine import (
+    CROP_ML_ENGINE,
+    LEAF_DL_MODEL,
+    MANDI_FORECASTER,
+    _local_agronomist_fallback,
+    ask_gemini_agronomist,
+    decode_base64_image,
+    extract_leaf_features,
+)
+
+
+def _make_png_bytes(rgb):
+    img = Image.new("RGB", (64, 64), rgb)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
