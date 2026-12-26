@@ -11,9 +11,11 @@ export default function Market({ th, L, notify, farm }) {
   const [mandiM, setMandiM] = useState(null);
   const [applied, setApplied] = useState([]);
   const [liveMandis, setLiveMandis] = useState([]);
+  const [mktSource, setMktSource] = useState("");
 
   useEffect(() => {
-    getJSON(`/api/market/mandis?loc=${encodeURIComponent(farm?.loc || "")}`).then(d => { if (d?.mandis) setLiveMandis(d.mandis); }).catch(() => {});
+    getJSON(`/api/market/mandis?loc=${encodeURIComponent(farm?.loc || "")}`).then(d => { if (d?.mandis) setLiveMandis(d.mandis);
+      if (d?.source) setMktSource(d.source); }).catch(() => {});
   }, []);
 
   return (
@@ -64,7 +66,14 @@ export default function Market({ th, L, notify, farm }) {
           <p style={{ fontSize:14,color:th.mt,marginBottom:12,marginTop:0 }}>{L.textLivePrices}</p>
           {liveMandis.length > 0 && (
             <Card th={th} style={{ marginBottom:12 }}>
-              <div style={{ fontWeight:700,fontSize:14,color:th.ac,marginBottom:8 }}>Live SQLite + ML 7-Day APMC Forecast (India)</div>
+              <div style={{ display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:6,marginBottom:8 }}>
+                <span style={{ fontWeight:700,fontSize:14,color:th.ac }}>APMC Mandi Rates &amp; ML 7-Day Forecast</span>
+                <span style={{ fontSize:11,color:th.mt }}>{mktSource || "Official GoI MSP + ICAR"}</span>
+              </div>
+              <div style={{ display:"flex",gap:8,marginBottom:8,flexWrap:"wrap" }}>
+                <a href="https://agmarknet.gov.in/" target="_blank" rel="noopener noreferrer" style={{ fontSize:12,fontWeight:700,color:th.ac,textDecoration:"none" }}>Agmarknet Official ↗</a>
+                <a href="https://www.enam.gov.in/web/dashboard/trade-data" target="_blank" rel="noopener noreferrer" style={{ fontSize:12,fontWeight:700,color:th.ac,textDecoration:"none" }}>e-NAM Live Trade ↗</a>
+              </div>
               {liveMandis.slice(0, 5).map((lm, idx) => (
                 <div key={idx} style={{ display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:idx<4?`1px solid ${th.br}`:"none",fontSize:13 }}>
                   <span><strong>{lm.mandi}</strong> ({lm.crop})</span>
