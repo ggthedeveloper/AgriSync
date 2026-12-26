@@ -108,7 +108,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
       <div style={{ width: open ? "100%" : "0", height: open ? "560px" : "0", background: th.card || th.bg || "#fff", borderRadius: "16px 16px 0 0", boxShadow: open ? "0 -4px 24px rgba(0,0,0,0.22)" : "none", display: "flex", flexDirection: "column", overflow: "hidden", transition: "all 0.25s", border: open ? `1px solid ${th.br || "#e2e8f0"}` : "none" }}>
         <div style={{ background: "linear-gradient(135deg, #16a34a, #0d9488)", color: "#fff", padding: "12px 16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <I n="robot" size={20} color="#fff" />
+            <I n="agriAi" size={20} color="#fff" />
             <div>
               <div style={{ fontWeight: 700, fontSize: 15 }}>AgriSync AI &amp; Voice</div>
               <div style={{ fontSize: 11, opacity: 0.85 }}>Verified PDF RAG · {lang.toUpperCase()}</div>
@@ -149,7 +149,8 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
 
         <div style={{ borderTop: `1px solid ${th.br || "#e2e8f0"}`, padding: "10px 12px", display: "flex", gap: 6, alignItems: "center" }}>
           {speechSupported && (
-            <button onClick={toggleMic} title={listening ? "Stop listening" : "Speak question"} style={{ background: listening ? "#dc2626" : (th.al || "#f0fdf4"), color: listening ? "#fff" : (th.ac || "#16a34a"), border: `1px solid ${th.br || "#cbd5e1"}`, borderRadius: 8, padding: "8px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer", flexShrink: 0 }}>
+            <button onClick={toggleMic} title={listening ? "Stop listening" : "Speak question"} style={{ background: listening ? "#dc2626" : (th.al || "#f0fdf4"), color: listening ? "#fff" : (th.ac || "#16a34a"), border: `1px solid ${th.br || "#cbd5e1"}`, borderRadius: 8, padding: "8px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer", flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <I n="mic" size={14} color={listening ? "#fff" : (th.ac || "#16a34a")} />
               {listening ? "Stop" : "Mic"}
             </button>
           )}
@@ -160,7 +161,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
 
       {!open && (
         <button onClick={() => setOpen(true)} style={{ width: 60, height: 60, borderRadius: "50%", background: "linear-gradient(135deg, #16a34a, #0d9488)", border: "none", color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 4px 20px rgba(22,163,74,0.45)" }} title={L.chatbot || "AI & Voice Assistant"}>
-          <I n="robot" size={26} color="#fff" />
+          <I n="agriAi" size={26} color="#fff" />
         </button>
       )}
     </div>
