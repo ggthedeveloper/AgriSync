@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { TR } from "../data/translations";
 import { S } from "../utils/storage";
+import { postJSON } from "../utils/api";
 import { I } from "./Icons";
 
 export function AIChatbot({ lang = "en", th = {} }) {
@@ -79,15 +80,18 @@ export function AIChatbot({ lang = "en", th = {} }) {
     setInput("");
     setLoading(true);
 
-    setTimeout(() => {
-      const botResponse = {
-        role: "bot",
-        text: generateResponse(input),
-        timestamp: Date.now(),
-      };
-      setMessages((prev) => [...prev, botResponse]);
-      setLoading(false);
-    }, 600);
+    const userPrompt = input;
+    try {
+      const farm = S.get("farm", {});
+      const data = await postJSON("/api/chat", { question: userPrompt, farm }, 14000);
+      if (data?.status === "success" && data.answer) {
+        setMessages((prev) => [...prev, { role: "bot", text: data.answer, timestamp: Date.now() }]);
+        setLoading(false);
+        return;
+      }
+    } catch {}
+    setMessages((prev) => [...prev, { role: "bot", text: generateResponse(userPrompt), timestamp: Date.now() }]);
+    setLoading(false);
   };
 
   const clearChat = () => {
