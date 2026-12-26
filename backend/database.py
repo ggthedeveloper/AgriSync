@@ -85,8 +85,14 @@ def init_db(db_path: Optional[Path] = None) -> None:
 def seed_reference_data(conn: sqlite3.Connection) -> None:
     cur = conn.cursor()
     mandi_count = cur.execute("SELECT COUNT(*) FROM mandi_prices").fetchone()[0]
+    mandi_csv = DATA_DIR / "india_mandi_prices.csv"
+    if mandi_csv.is_file():
+        with mandi_csv.open("r", encoding="utf-8") as f:
+            csv_rows = list(csv.DictReader(f))
+        if mandi_count != len(csv_rows):
+            cur.execute("DELETE FROM mandi_prices")
+            mandi_count = 0
     if mandi_count == 0:
-        mandi_csv = DATA_DIR / "india_mandi_prices.csv"
         if mandi_csv.is_file():
             with mandi_csv.open("r", encoding="utf-8") as f:
                 for row in csv.DictReader(f):
@@ -122,7 +128,7 @@ def seed_reference_data(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def get_mandi_prices(crop: Optional[str] = None, db_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+def get_mandi_prices(crop: Optional[str] = None, loc: Optional[str] = None, db_path: Optional[Path] = None) -> List[Dict[str, Any]]:
     conn = get_connection(db_path)
     try:
         if crop:
@@ -131,7 +137,11 @@ def get_mandi_prices(crop: Optional[str] = None, db_path: Optional[Path] = None)
             ).fetchall()
         else:
             rows = conn.execute("SELECT * FROM mandi_prices ORDER BY state, mandi").fetchall()
-        return [dict(r) for r in rows]
+        items = [dict(r) for r in rows]
+        if loc:
+            q = loc.strip().lower()
+            items.sort(key=lambda x: (0 if (q in x["district"].lower() or q in x["state"].lower()) else 1, -x["modal_price"]))
+        return items
     finally:
         conn.close()
 
