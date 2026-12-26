@@ -26,3 +26,9 @@ def _make_png_bytes(rgb):
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
+
+def test_config_paths_exist():
+    assert DATA_DIR.is_dir()
+    assert DEFAULT_HOST == "127.0.0.1"
+    assert DEFAULT_PORT == 8503
+    assert len(GEMINI_MODELS) >= 1
