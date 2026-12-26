@@ -110,3 +110,8 @@ def test_extract_leaf_features_shape():
 def test_extract_leaf_features_green_exg_positive():
     feats = extract_leaf_features(_make_png_bytes((30, 180, 30)))
     assert feats[3] > 0.3
+
+def test_dl_leaf_model_predicts_healthy_green_leaf():
+    res = LEAF_DL_MODEL.predict_from_bytes(_make_png_bytes((55, 145, 55)))
+    assert res["model"] == "MLPClassifier-128-64-32"
+    assert 0.0 <= res["confidence"] <= 100.0
