@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { postJSON } from "../utils/api";
 import { S } from "../utils/storage";
 import { I } from "../components/Icons";
 import { Card, Modal, Btn, Bar, Bdg, SL } from "../components/UI";
 
 export default function Advisor({ th, L, farm, WT, crops, advBusy, setAdvBusy, advDone, setAdvDone, fp, setFp, notify }) {
   const [cropM, setCropM] = useState(null);
+  const [mlCrops, setMlCrops] = useState(null);
 
   return (
     <div>
@@ -20,7 +22,24 @@ export default function Advisor({ th, L, farm, WT, crops, advBusy, setAdvBusy, a
             </div>
           ))}
         </div>
-        <Btn full disabled={advBusy} onClick={() => { setAdvBusy(true); setAdvDone(false); setTimeout(() => { setAdvBusy(false); setAdvDone(true); S.set("adv",true); }, 1800); }}>
+        <Btn full disabled={advBusy} onClick={async () => {
+          setAdvBusy(true); setAdvDone(false);
+          try {
+            const res = await postJSON("/api/recommend-crops", {
+              loc: farm.loc, soil: farm.soil, season: farm.season,
+              acres: parseFloat(farm.acres) || 5, temp: WT.t, humidity: WT.h,
+            });
+            if (res?.status === "success" && Array.isArray(res.recommendations)) {
+              setMlCrops(res.recommendations.map(r => ({
+                name: r.crop, season: r.season, water: "ML Calibrated",
+                profit: `₹${r.est_gross_inr_acre.toLocaleString("en-IN")}/ac (MSP ₹${r.msp_inr_q}/q)`,
+                s: r.suitability_pct, c: r.suitability_pct >= 75 ? "#16a34a" : "#d97706",
+                yield_q_ha: r.predicted_yield_q_ha,
+              })));
+            }
+          } catch {}
+          setAdvBusy(false); setAdvDone(true); S.set("adv", true);
+        }}>
           {advBusy
             ? <><I n="refresh" size={15} color="#fff" style={{ animation:"spin 1s linear infinite" }} />{L.analyzing}</>
             : <><I n="cpu" size={15} color="#fff" />{L.genRec}</>
@@ -41,7 +60,7 @@ export default function Advisor({ th, L, farm, WT, crops, advBusy, setAdvBusy, a
               </div>
             </Card>
           )}
-          {crops.map((c) => (
+          {(mlCrops || crops).map((c) => (
             <Card th={th} key={c.name} onClick={() => setCropM(c)} style={{ marginBottom:10,cursor:"pointer" }}>
               <div style={{ display:"flex",alignItems:"center",gap:13 }}>
                 <div style={{ width:46,height:46,borderRadius:13,background:c.c+"22",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0 }}>
