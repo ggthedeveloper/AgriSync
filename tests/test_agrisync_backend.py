@@ -171,3 +171,28 @@ def test_ask_gemini_agronomist_missing_key_falls_back(monkeypatch, tmp_path):
     res = ask_gemini_agronomist({"loc": "Karnal", "soil": "Alluvial"}, "Wheat rust control?")
     assert res["available"] is False
     assert "Karnal" in res["answer"]
+
+
+def test_all_indian_regions_present_in_dataset():
+    regions = CROP_ML_ENGINE.list_regions()
+    states = {r["state"] for r in regions}
+    assert len(states) >= 34
+
+
+def test_location_personalized_shimla_recommends_apple():
+    recs = CROP_ML_ENGINE.recommend(loc="Shimla", season="Kharif", top_k=3)
+    assert recs[0]["regional_match"] is True
+    assert any(r["crop"] == "Apple" for r in recs)
+
+
+def test_location_personalized_kochi_recommends_paddy():
+    recs = CROP_ML_ENGINE.recommend(loc="Kochi", season="Kharif", top_k=3)
+    assert recs[0]["regional_match"] is True
+    assert any(r["crop"] == "Paddy" for r in recs)
+
+
+def test_sqlite_mandis_prioritize_user_location(tmp_path):
+    db = tmp_path / "loc.db"
+    init_db(db)
+    mandis = get_mandi_prices(loc="Shimla", db_path=db)
+    assert mandis[0]["district"] == "Shimla"
