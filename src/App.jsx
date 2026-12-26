@@ -221,7 +221,7 @@ export default function App({ user, onLogout, initLang }) {
       case "advisor":    return <Advisor    {...p} advBusy={advBusy} setAdvBusy={setAdvBusy} advDone={advDone} setAdvDone={setAdvDone} fp={fp} setFp={setFp} LocBar={LocBar} />;
       case "market":     return <Market     {...p} />;
       case "community":  return <Community  {...p} user={user} posts={posts} setPosts={setPosts} />;
-      case "health":     return <Health     {...p} />;
+      case "health":     return <Health     {...p} user={user} />;
       case "insurance":  return <Insurance  {...p} />;
       case "hub":        return <Hub        {...p} user={user} cart={cart} setCart={setCart} />;
       case "ph":         return <PhAnalysis {...p} user={user} />;
@@ -411,16 +411,11 @@ export default function App({ user, onLogout, initLang }) {
       <MarqueeBanner L={L} dark={dark} />
 
       {/* ── Plan badge bar ── */}
-      <div style={{ background:PLANS[sub].color+"12", borderBottom:`1px solid ${PLANS[sub].color}20`, padding:"5px 14px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+      <div style={{ background:(PLANS[sub]||PLANS.free).color+"12", borderBottom:`1px solid ${(PLANS[sub]||PLANS.free).color}20`, padding:"5px 14px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
         <div style={{ display:"flex", gap:7, alignItems:"center" }}>
-          <I n="award" size={13} color={PLANS[sub].color} />
-          <span style={{ fontSize:12, fontWeight:700, color:PLANS[sub].color }}>{L.planBadge.replace("{plan}", sub.charAt(0).toUpperCase()+sub.slice(1))}</span>
+          <I n="award" size={13} color={(PLANS[sub]||PLANS.free).color} />
+          <span style={{ fontSize:12, fontWeight:700, color:(PLANS[sub]||PLANS.free).color }}>AgriSync Verified Platform</span>
         </div>
-        {sub === "free" && (
-          <button onClick={() => setPayM("basic")} style={{ background:PLANS.basic.color, border:"none", borderRadius:8, padding:"3px 12px", color:"#fff", fontSize:12, fontWeight:700, cursor:"pointer", fontFamily:"inherit", display:"flex", alignItems:"center", gap:4 }}>
-            <I n="zap" size={11} color="#fff" /> Upgrade
-          </button>
-        )}
       </div>
 
       {/* ── NAV TABS ── */}

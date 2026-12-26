@@ -13,7 +13,7 @@ const NAV = [
 ];
 
 export default function Sidebar({ th, L, nav, goTo, sub, dark, onDark, onLogout, open, onClose }) {
-  const plan = PLANS[sub];
+  const plan = PLANS[sub] || PLANS.free;
 
   return (
     <>

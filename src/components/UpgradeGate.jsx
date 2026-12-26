@@ -18,7 +18,7 @@ export default function UpGate({ navKey, sub, L, th, onUpgrade, children }) {
       </div>
       <div style={{ fontSize:22,fontWeight:700,color:th.tx,marginBottom:8 }}>{L.upgrade}</div>
       <div style={{ fontSize:16,color:th.sub,marginBottom:24 }}>
-        Requires <strong style={{ color:PLANS[mp].color }}>{mp.charAt(0).toUpperCase()+mp.slice(1)}</strong> plan.
+        Requires <strong style={{ color:(PLANS[mp]||PLANS.free).color }}>{mp.charAt(0).toUpperCase()+mp.slice(1)}</strong> plan.
       </div>
       <div style={{ display:"flex",gap:12,justifyContent:"center",flexWrap:"wrap",marginBottom:20 }}>
         {Object.entries(PLANS)
