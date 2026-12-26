@@ -164,3 +164,10 @@ def test_mandi_forecaster_soft_on_negative_trend():
 def test_local_agronomist_fallback_mentions_district():
     txt = _local_agronomist_fallback({"loc": "Guntur", "soil": "Black", "season": "Kharif"}, "When to irrigate?")
     assert "Guntur" in txt and "1800-180-1551" in txt
+
+def test_ask_gemini_agronomist_missing_key_falls_back(monkeypatch, tmp_path):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr("backend.ml_engine._load_gemini_key", lambda: None)
+    res = ask_gemini_agronomist({"loc": "Karnal", "soil": "Alluvial"}, "Wheat rust control?")
+    assert res["available"] is False
+    assert "Karnal" in res["answer"]
