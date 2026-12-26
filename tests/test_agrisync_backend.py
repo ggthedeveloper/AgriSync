@@ -75,3 +75,18 @@ def test_sqlite_schemes_seeding(tmp_path):
     init_db(db)
     schemes = get_govt_schemes(db_path=db)
     assert len(schemes) >= 5
+
+def test_sqlite_diagnosis_persistence(tmp_path):
+    db = tmp_path / "test.db"
+    init_db(db)
+    row_id = save_diagnosis({
+        "crop": "Paddy",
+        "disease": "Rice Leaf Blast",
+        "severity": "High",
+        "confidence": 91.2,
+        "symptoms": "Diamond lesions",
+        "treatment": "Tricyclazole",
+    }, db_path=db)
+    assert row_id >= 1
+    recent = get_recent_diagnoses(limit=5, db_path=db)
+    assert len(recent) == 1 and recent[0]["crop"] == "Paddy"
