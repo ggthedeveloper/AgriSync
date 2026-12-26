@@ -88,6 +88,11 @@ def init_db(db_path: Optional[Path] = None) -> None:
             """
         )
         conn.commit()
+        cols = {r["name"] for r in cur.execute("PRAGMA table_info(govt_schemes)").fetchall()}
+        for col in ("publication_date", "effective_year", "geographical_coverage"):
+            if col not in cols:
+                cur.execute(f"ALTER TABLE govt_schemes ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+        conn.commit()
         seed_schemes(conn)
     finally:
         conn.close()
