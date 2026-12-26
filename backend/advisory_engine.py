@@ -414,30 +414,134 @@ def retrieve_verified_context(
     return citations
 
 
+def _clean_pdf_passage(txt: str) -> str:
+    cleaned = re.sub(r"INTEGRATED PEST MANAGEMENT PACKAGE FOR (RICE|COTTON|WHEAT)", "", txt, flags=re.IGNORECASE)
+    cleaned = re.sub(r"AESA based IPM[^A-Za-z0-9]{0,6}(Wheat|Rice|Cotton)?", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .:-")
+    return cleaned[:260] + ("..." if len(cleaned) > 260 else "")
+
+
 def ask_rag_agronomist(
     question: str,
     farm: Dict[str, Any],
     language: str = "en",
 ) -> Dict[str, Any]:
-    raw_low = set(re.findall(r"[0-9a-zA-Z\u0900-\u097F\-]+", (question or "").lower()))
-    if raw_low & SCHEME_QUERY_TOKENS:
-        sch = get_verified_schemes_response()
-        if not sch["available"]:
+    q_trim = (question or "").strip()
+    raw_low = set(re.findall(r"[0-9a-zA-Z\u0900-\u097F\-]+", q_trim.lower()))
+
+    # 1. Friendly greeting handler
+    greetings = {"hi", "hello", "hey", "namaste", "नमस्ते", "hlo"}
+    if raw_low and raw_low.issubset(greetings):
+        loc_note = f" for {farm.get('loc')}" if farm.get("loc") else ""
+        return {
+            "available": True,
+            "evidence_only": False,
+            "model": "greeting-assistant",
+            "citations": [],
+            "answer": (
+                f"Namaste! I'm your AgriSync Assistant. You can ask me about:\n"
+                f"• Live weather{loc_note} (e.g. 'weather today')\n"
+                f"• Crop pests & diseases for Rice, Cotton, or Wheat (from DPPQS guides)\n"
+                f"• Farmer schemes like PM-KISAN, PMFBY, or KCC"
+            ),
+            "retrieved_at": _now_iso(),
+        }
+
+    # 2. Live weather routing (real Open-Meteo data)
+    weather_tokens = {"weather", "rain", "temperature", "humidity", "wind", "climate", "मौसम", "बारिश"}
+    if raw_low & weather_tokens:
+        try:
+            from backend.live_data import fetch_live_weather
+        except ImportError:
+            from live_data import fetch_live_weather
+        loc = str((farm or {}).get("loc") or (farm or {}).get("district") or "").strip()
+        if not loc:
             return {
                 "available": False,
-                "evidence_only": True,
-                "supported_crops": sorted(SUPPORTED_CROPS),
-                "model": "scheme-freshness-guard",
+                "model": "weather-assistant",
                 "citations": [],
-                "answer": (
-                    "Verified government scheme guideline documents (PM-KISAN, PMFBY, KCC, e-NAM) are currently unavailable in AgriSync's local document store because live official scheme PDFs could not be freshly verified. "
-                    "Please check official portals directly: https://pmkisan.gov.in/ , https://pmfby.gov.in/ , https://www.enam.gov.in/"
-                ),
+                "answer": "Please set your farm district in your profile to check live local weather.",
                 "retrieved_at": _now_iso(),
             }
+        w = fetch_live_weather(loc, state=str((farm or {}).get("state") or ""))
+        if w.get("available"):
+            rain_tip = "Consider delaying spraying if rain is likely." if w.get("r", 0) > 40 else "Good dry conditions for routine field work."
+            return {
+                "available": True,
+                "model": "live-open-meteo",
+                "citations": [{
+                    "source_name": "Open-Meteo Forecast (Check IMD for alerts)",
+                    "page_number": 1,
+                    "source_url": "https://mausam.imd.gov.in/",
+                }],
+                "answer": (
+                    f"Live Weather in {w['loc']}, {w['state']}: {w['t']}°C ({w['c']}).\n"
+                    f"Humidity: {w['h']}% · Wind: {w['w']} km/h · Rain chance: {w['r']}%.\n"
+                    f"{rain_tip}"
+                ),
+                "retrieved_at": w["retrieved_at"],
+            }
 
-    citations = retrieve_verified_context(question, farm)
+    # 3. Scheme / public agricultural reference via live Wikimedia lookup (never leak wheat.pdf Foreword!)
+    is_scheme_q = bool(raw_low & SCHEME_QUERY_TOKENS)
+    if is_scheme_q:
+        try:
+            from backend.live_data import fetch_live_web_reference
+        except ImportError:
+            from live_data import fetch_live_web_reference
+        web_ref = fetch_live_web_reference(q_trim)
+        if web_ref:
+            return {
+                "available": True,
+                "evidence_only": True,
+                "model": "live-web-reference",
+                "citations": [{
+                    "source_name": web_ref["source_name"],
+                    "page_number": 1,
+                    "source_url": web_ref["source_url"],
+                }],
+                "answer": (
+                    f"{web_ref['summary']}\n\n"
+                    f"Official verification: Always confirm current eligibility and guidelines at https://pmkisan.gov.in/ , https://pmfby.gov.in/ , or https://www.myscheme.gov.in/."
+                ),
+                "retrieved_at": web_ref["retrieved_at"],
+            }
+        return {
+            "available": False,
+            "evidence_only": True,
+            "model": "scheme-freshness-guard",
+            "citations": [],
+            "answer": (
+                "Official farmer scheme PDFs could not be reached directly right now. "
+                "Check latest guidelines on https://pmkisan.gov.in/ , https://pmfby.gov.in/ , or call Kisan Call Centre (1800-180-1551)."
+            ),
+            "retrieved_at": _now_iso(),
+        }
+
+    # 4. Local DPPQS PDF RAG (Rice, Cotton, Wheat)
+    citations = retrieve_verified_context(q_trim, farm)
     if not citations:
+        # Try live web reference only for agricultural/supported topics; refuse non-agri queries
+        if any(k in q_trim.lower() for k in ("irrigation", "drip", "soil", "compost", "mulch", "vermicompost", "sprayer")):
+            try:
+                from backend.live_data import fetch_live_web_reference
+            except ImportError:
+                from live_data import fetch_live_web_reference
+            web_ref = fetch_live_web_reference(q_trim)
+            if web_ref:
+                return {
+                    "available": True,
+                    "evidence_only": True,
+                    "model": "live-web-reference",
+                    "citations": [{
+                        "source_name": web_ref["source_name"],
+                        "page_number": 1,
+                        "source_url": web_ref["source_url"],
+                    }],
+                    "answer": f"{web_ref['summary']}\n\nNote: Consult your district KVK for local crop dosage & timing.",
+                    "retrieved_at": web_ref["retrieved_at"],
+                }
+
         return {
             "available": False,
             "evidence_only": True,
@@ -445,25 +549,16 @@ def ask_rag_agronomist(
             "model": "rag-evidence-guard",
             "citations": [],
             "answer": (
-                "Insufficient verified evidence in AgriSync's downloaded DPPQS IPM packages (Rice, Cotton, Wheat only). "
-                "Please consult your district Krishi Vigyan Kendra (https://kvk.icar.gov.in/) or Kisan Call Centre (1800-180-1551)."
+                "I couldn't find verified guidance for that question. I can help with live weather, farmer schemes (PM-KISAN, PMFBY), or Rice/Cotton/Wheat pest management — or call Kisan Call Centre at 1800-180-1551."
             ),
             "retrieved_at": _now_iso(),
         }
 
-    # Extractive, source-grounded answer verbatim from verified PDF passages (no unrestricted LLM generation or unreviewed translation)
-    extractive_lines = [
-        f"- [{c['source_name']}, Page {c['page_number']} | Published: {c['publication_date']} | Effective Year: {c['effective_year']} | Coverage: {c['geographical_coverage']}]: \"{c['excerpt']}\" ({c['source_url']})"
-        for c in citations
-    ]
+    # Clean, user-friendly extractive summary from top retrieved PDF pages
+    bullets = "\n".join(f"• (Page {c['page_number']}) {_clean_pdf_passage(c['excerpt'])}" for c in citations[:2])
     limitation = (
-        "Verified Hindi translation is unavailable. Displaying the original verified English document passages verbatim with exact page references so no translation errors or extra recommendations are introduced.\n\n"
+        "Note: Verified Hindi translation is not available yet — showing the verified English DPPQS guide text below:\n\n"
         if language and language != "en" else ""
-    )
-    answer = (
-        f"{limitation}"
-        "Verified Document Evidence Only (General National IPM Package — not district-specific advice):\n"
-        + "\n".join(extractive_lines)
     )
     return {
         "available": True,
@@ -471,7 +566,7 @@ def ask_rag_agronomist(
         "supported_crops": sorted(SUPPORTED_CROPS),
         "language_limitation": limitation.strip() if limitation else "",
         "model": "extractive-pdf-rag",
-        "citations": citations,
-        "answer": answer,
+        "citations": citations[:2],
+        "answer": f"{limitation}From {citations[0]['source_name']} ({citations[0]['publication_date']}):\n{bullets}",
         "retrieved_at": _now_iso(),
     }

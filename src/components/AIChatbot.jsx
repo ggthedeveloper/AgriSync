@@ -42,14 +42,14 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
       const activeFarm = farm || S.get("farm", {});
       const data = await postJSON("/api/chat", { question: userPrompt, farm: activeFarm, language: lang }, 14000);
       if (data?.status === "success" && data.answer) {
-        const cites = (data.citations || []).map((c) => `${c.source_name} (p.${c.page_number}: ${c.source_url})`).join(" | ");
-        replyText = cites ? `${data.answer}\n\nSources: ${cites}` : data.answer;
+        replyText = data.answer;
       }
+      var citationsList = Array.isArray(data?.citations) ? data.citations : [];
     } catch {
       replyText = UNAVAILABLE_MSG;
     }
 
-    setMessages((prev) => [...prev, { role: "bot", text: replyText, timestamp: Date.now() }]);
+    setMessages((prev) => [...prev, { role: "bot", text: replyText, citations: typeof citationsList !== "undefined" ? citationsList : [], timestamp: Date.now() }]);
     setLoading(false);
 
     if (voiceSpeak && typeof window !== "undefined" && window.speechSynthesis) {
@@ -140,6 +140,15 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
             <div key={i} style={{ display: "flex", justifyContent: msg.role === "user" ? "flex-end" : "flex-start" }}>
               <div style={{ maxWidth: "85%", padding: "10px 14px", borderRadius: 12, background: msg.role === "user" ? "#16a34a" : (th.sa || "#f1f5f9"), color: msg.role === "user" ? "#fff" : (th.tx || "#111"), fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
                 {msg.text}
+                {Array.isArray(msg.citations) && msg.citations.length > 0 && (
+                  <div style={{ marginTop: 8, paddingTop: 6, borderTop: "1px solid rgba(0,0,0,0.08)", display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {msg.citations.map((c, ci) => (
+                      <a key={ci} href={c.source_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, fontWeight: 700, color: "#15803d", textDecoration: "none", background: "rgba(22,163,74,0.1)", padding: "3px 7px", borderRadius: 6 }}>
+                        {c.source_name}{c.page_number > 1 ? ` · p.${c.page_number}` : ""} ↗
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           ))}

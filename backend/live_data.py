@@ -260,3 +260,36 @@ def fetch_official_agmarknet_mandis(
             "records": [],
             "retrieved_at": _now_iso(),
         }
+
+
+def fetch_live_web_reference(query: str) -> Optional[Dict[str, Any]]:
+    """Fetches a live verified Wikipedia REST summary for Indian agricultural topics or schemes."""
+    q_clean = urllib.parse.quote(f"{query.strip()} India agriculture".strip())
+    search_url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={q_clean}&srlimit=3&format=json"
+    req = urllib.request.Request(search_url, headers={"User-Agent": "AgriSync/3.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        hits = (data.get("query") or {}).get("search") or []
+        for hit in hits:
+            title = str(hit.get("title") or "").strip()
+            if not title or "list of" in title.lower():
+                continue
+            sum_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title.replace(' ', '_'))}"
+            with urllib.request.urlopen(urllib.request.Request(sum_url, headers={"User-Agent": "AgriSync/3.0"}), timeout=8) as sresp:
+                sd = json.loads(sresp.read().decode("utf-8"))
+            extract = str(sd.get("extract") or "").strip()
+            page_url = str(((sd.get("content_urls") or {}).get("desktop") or {}).get("page") or "")
+            # Ensure returned summary actually relates to farming/agriculture/India
+            low = extract.lower()
+            if extract and page_url and any(k in low for k in ("farmer", "agricult", "crop", "india", "kisan", "irrigation", "soil", "harvest")):
+                return {
+                    "title": sd.get("title", title),
+                    "summary": extract[:600],
+                    "source_name": f"Wikipedia: {sd.get('title', title)}",
+                    "source_url": page_url,
+                    "retrieved_at": _now_iso(),
+                }
+    except Exception:
+        return None
+    return None

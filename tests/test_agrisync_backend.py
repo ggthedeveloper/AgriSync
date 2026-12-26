@@ -136,7 +136,7 @@ def test_irrelevant_rag_retrieval_refused():
     assert cites == []
     res = ask_rag_agronomist("best smartphone camera under 20000 rupees", {})
     assert res["available"] is False
-    assert "Insufficient verified evidence" in res["answer"]
+    assert "couldn't find verified guidance" in res["answer"] or "Insufficient verified evidence" in res["answer"]
 
 
 def test_unauthorized_farm_access_isolated(tmp_path):
@@ -254,7 +254,7 @@ def test_hindi_bilingual_retrieval_and_unmapped_refusal():
     assert res["evidence_only"] is True
     assert all(c["supported_crop"] == "rice" and isinstance(c["page_number"], int) for c in res["citations"])
     # Verified Hindi translation disabled -> explicit limitation & verbatim English passages preserved
-    assert "Verified Hindi translation is unavailable" in res["answer"]
+    assert "Verified Hindi translation is not available" in res["answer"]
     assert res["model"] == "extractive-pdf-rag"
 
 
@@ -300,11 +300,26 @@ def test_scheme_freshness_rejects_stale_verification_timestamp(tmp_path):
     assert load_schemes(schemes_path=f, max_age_days=90) == []
 
 
-def test_scheme_query_never_leaks_ipm_foreword():
+def test_scheme_query_never_leaks_ipm_foreword(monkeypatch):
     from backend.advisory_engine import ask_rag_agronomist, retrieve_verified_context
     assert retrieve_verified_context("government scheme for farmers?", {}) == []
+    monkeypatch.setattr("backend.live_data.fetch_live_web_reference", lambda q: {
+        "title": "Pradhan Mantri Kisan Samman Nidhi",
+        "summary": "Income support scheme for farmer families in India.",
+        "source_name": "Wikipedia: Pradhan Mantri Kisan Samman Nidhi",
+        "source_url": "https://en.wikipedia.org/wiki/Pradhan_Mantri_Kisan_Samman_Nidhi",
+        "retrieved_at": "2026-12-26T12:00:00+00:00",
+    })
     res = ask_rag_agronomist("government scheme for farmers?", {}, language="en")
-    assert res["available"] is False
-    assert res["citations"] == []
+    assert res["available"] is True
+    assert res["model"] == "live-web-reference"
     assert "wheat.pdf" not in res["answer"]
-    assert "unavailable" in res["answer"].lower()
+    assert "pmkisan.gov.in" in res["answer"]
+
+
+def test_greeting_returns_helpful_welcome():
+    from backend.advisory_engine import ask_rag_agronomist
+    res = ask_rag_agronomist("hi", {"loc": "Guntur"}, language="en")
+    assert res["available"] is True
+    assert res["model"] == "greeting-assistant"
+    assert "Guntur" in res["answer"]
