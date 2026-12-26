@@ -47,6 +47,14 @@ AgriSync/
 ├── package.json
 └── vite.config.js
 
+### Running Locally with AI/ML/DL Backend
+```bash
+pip install -r requirements.txt
+python3 backend/server.py
+# In another terminal:
+npm install && npm run dev
+```
+
 ### Deploy easily using platforms like Vercel or Netlify.
 - 💡 Future Improvements
 - 🌾 Real-time crop/weather data integration
