@@ -106,3 +106,7 @@ def test_sqlite_chat_log_persistence(tmp_path):
 def test_extract_leaf_features_shape():
     feats = extract_leaf_features(_make_png_bytes((40, 150, 45)))
     assert feats.shape == (8,)
+
+def test_extract_leaf_features_green_exg_positive():
+    feats = extract_leaf_features(_make_png_bytes((30, 180, 30)))
+    assert feats[3] > 0.3
