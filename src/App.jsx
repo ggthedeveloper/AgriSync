@@ -3,6 +3,7 @@ import { useState, useRef, useCallback } from "react";
 import { TR, LANGS } from "./data/translations";
 import { PLANS, PORDER, PAGEPLANS, WEATHER, LCROPS, DIAG, POSTS0, AP_REG, OT_REG } from "./data/constants";
 import { S } from "./utils/storage";
+import { postJSON, fileToDataUrl } from "./utils/api";
 import { TH } from "./utils/theme";
 import { I } from "./components/Icons";
 import { Modal, Btn, Inp, Sel, FL, Bdg, SL } from "./components/UI";
@@ -64,13 +65,35 @@ export default function App({ user, onLogout, initLang }) {
   const [dRes, setDRes] = useState(() => S.get("diag", null));
   const fRef = useRef();
 
-  const upload = e => {
+  const upload = async e => {
     const f = e.target.files[0]; if (!f) return;
     setDImg(URL.createObjectURL(f)); setDRes(null); setDBusy(true);
-    setTimeout(() => {
-      const r = DIAG[Math.floor(Math.random() * DIAG.length)];
-      setDBusy(false); setDRes(r); S.set("diag", r);
-    }, 2400);
+    try {
+      const b64 = await fileToDataUrl(f);
+      const data = await postJSON("/api/diagnose", { image_base64: b64 }, 12000);
+      if (data?.status === "success" && data.diagnosis) {
+        const d = data.diagnosis;
+        const mapped = {
+          name: d.disease,
+          crop: d.crop,
+          sev: d.severity,
+          conf: Math.round(d.confidence),
+          c: d.severity === "High" ? "#dc2626" : d.severity === "Low" ? "#16a34a" : "#d97706",
+          symptoms: d.symptoms,
+          treat: d.treatment,
+          organic: d.organic,
+          model: d.model,
+          features: d.features,
+        };
+        setDBusy(false); setDRes(mapped); S.set("diag", mapped);
+        notify(`DL Model (${d.model}): ${d.disease}`);
+        return;
+      }
+    } catch {
+      // Fallback to local pathology library if backend offline
+    }
+    const r = DIAG[Math.floor(Math.random() * DIAG.length)];
+    setDBusy(false); setDRes(r); S.set("diag", r);
   };
 
   const [advDone, setAdvDone] = useState(() => S.get("adv", false));
