@@ -120,3 +120,9 @@ def test_dl_leaf_model_predicts_chlorotic_yellow_leaf():
     res = LEAF_DL_MODEL.predict_from_bytes(_make_png_bytes((150, 140, 40)))
     assert res["id"] in LEAF_DL_MODEL.classes
     assert res["treatment"]
+
+def test_dl_leaf_model_returns_vision_metrics():
+    res = LEAF_DL_MODEL.predict_from_bytes(_make_png_bytes((90, 110, 50)))
+    assert "greenness_exg" in res["features"]
+    assert "chlorosis_ratio" in res["features"]
+    assert "necrosis_ratio" in res["features"]
