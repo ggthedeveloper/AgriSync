@@ -160,3 +160,7 @@ def test_mandi_forecaster_returns_valid_outlook():
 def test_mandi_forecaster_soft_on_negative_trend():
     res = MANDI_FORECASTER.forecast(modal_price=5000, msp=4500, arrivals_tonnes=2300, trend_7d=-3.8)
     assert res["expected_change_pct"] < 1.0
+
+def test_local_agronomist_fallback_mentions_district():
+    txt = _local_agronomist_fallback({"loc": "Guntur", "soil": "Black", "season": "Kharif"}, "When to irrigate?")
+    assert "Guntur" in txt and "1800-180-1551" in txt
