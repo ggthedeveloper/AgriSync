@@ -1,68 +1,22 @@
-# 🌱 AgriSync
+# 🌱 AgriSync — Trustworthy India-Wide Digital Agriculture Platform
 
-AgriSync | React, Vite, JavaScript
+AgriSync is a verification-first agriculture platform for Indian farmers across all 28 States and 8 Union Territories, built with React + Vite and a Python SQLite backend.
 
-A modern agriculture-focused web application designed to assist farmers with smart tools like AI chatbot support, voice assistance, and digital services — all in a clean, responsive interface.
+## Trust & Verification Policy
+- **No synthetic ML or fabricated data:** Automated image-based disease diagnosis and synthetic mandi price forecasting are intentionally disabled until independently validated datasets/models are integrated.
+- **Live & Official Integrations:**
+  - **Weather:** Open-Meteo Geocoding & Forecast API (`GET /api/weather/live`), clearly distinguished from official IMD alerts (`https://mausam.imd.gov.in/`).
+  - **Mandi Prices:** Official `data.gov.in` AGMARKNET API (`DATA_GOV_API_KEY`) — never mixed with sample prices; displays `"Verified data currently unavailable."` when unconfigured.
+  - **MSP & Schemes:** GoI CACP MSP reference & official portals (PM-KISAN, PMFBY, KCC, Soil Health Card, e-NAM).
+  - **Crop Advisory:** Strict Indian district/season matching against ICAR/SAU records (`data/india_soil_crop_dataset.csv`) without silent location substitution.
+  - **AI Assistant:** Source-grounded RAG over indexed AgriSync documents with explicit citations and refusal when evidence is insufficient.
 
-### Live at: https://gg-agri-sync.vercel.app/
-
-## 🚀 Features
-- 🤖 AI Chatbot – Provides instant help and farming guidance
-- 🎤 Voice Assistant – Hands-free interaction
-- 📞 Call Support – Quick access to assistance
-- 💳 Payment Integration UI – Upgrade and service access
-- 📊 Smart UI Components – Sidebar, banners, modals
-- ⚡ Fast Performance – Powered by Vite
-- 📱 Responsive Design – Works across devices
----
-
-## 🧠 AI/ML/DL & Real Indian Data Stack
-- **Deep Learning Leaf Scanner:** `MLPClassifier(128, 64, 32)` + `PIL` vision feature extraction
-- **ML Crop & Yield Engine:** `RandomForestClassifier` + `GradientBoostingRegressor` trained on Indian ICAR soil/climate/MSP data
-- **Mandi Forecaster & SQLite:** `GradientBoostingRegressor` 7-day APMC price outlook + `sqlite3` persistence
-- **Gemini Agronomist:** Context-aware AI chat grounded in district soil & mandi MSP
-
-## 🛠️ Tech Stack
-### Frontend: 
-- React.js
-### Build Tool: 
-- Vite
-### Languages: 
-- JavaScript, HTML, CSS
----
-
-## 📂 Project Structure
-AgriSync/
-├── src/
-│   ├── components/
-│   │   ├── AIChatbot.jsx
-│   │   ├── VoiceAssistant.jsx
-│   │   ├── Sidebar.jsx
-│   │   ├── PayModal.jsx
-│   │   └── ...
-│   ├── data/
-│   ├── App.jsx
-│   └── main.jsx
-├── index.html
-├── package.json
-└── vite.config.js
-
-### Running Locally with AI/ML/DL Backend
+## Running Locally
 ```bash
 pip install -r requirements.txt
+cp backend/.env.example backend/.env
+python3 -m pytest -v
+npm install && npm run build
 python3 backend/server.py
-# In another terminal:
-npm install && npm run dev
 ```
-
-### Deploy easily using platforms like Vercel or Netlify.
-- 💡 Future Improvements
-- 🌾 Real-time crop/weather data integration
-- 📈 Farmer analytics dashboard
-- 🌐 Multi-language support
-- 🔐 Backend integration for authentication & APIs
-- 📌 License
-
-### This project is for educational and development purposes.
-
-
+Open `http://127.0.0.1:8503/`.

@@ -1,27 +1,39 @@
+import { useState, useEffect } from "react";
 import { I } from "../components/Icons";
-import { Card, Btn, Bar, Bdg } from "../components/UI";
+import { Card, Btn, Bdg } from "../components/UI";
 import { S } from "../utils/storage";
+import { getJSON } from "../utils/api";
 
-export default function Diagnose({ th, L, farm, dImg, setDImg, dBusy, dRes, setDRes, fRef, upload, notify }) {
+export default function Diagnose({ th, L, dImg, setDImg, dBusy, dRes, setDRes, fRef, upload }) {
+  const [cropFilter, setCropFilter] = useState("");
+  const [symQuery, setSymQuery] = useState("");
+  const [refItems, setRefItems] = useState([]);
+
+  useEffect(() => {
+    getJSON(`/api/diseases?crop=${encodeURIComponent(cropFilter)}&q=${encodeURIComponent(symQuery)}`)
+      .then((d) => { if (d?.items) setRefItems(d.items); })
+      .catch(() => {});
+  }, [cropFilter, symQuery]);
+
   return (
     <div>
-      <h2 style={{ fontSize:22,fontWeight:700,margin:"0 0 5px",color:th.tx }}>{L.diagTitle}</h2>
-      <p style={{ fontSize:15,color:th.sub,margin:"0 0 14px" }}>{L.diagDesc}</p>
-      <input ref={fRef} type="file" accept="image/*" style={{ display:"none" }} onChange={upload} />
+      <h2 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 5px", color: th.tx }}>{L.diagTitle}</h2>
+      <p style={{ fontSize: 14, color: th.sub, margin: "0 0 14px" }}>
+        Image Quality Verification &amp; ICAR Symptom-Information Assistant (Automated image diagnosis is disabled for safety).
+      </p>
+
+      <input ref={fRef} type="file" accept="image/*" style={{ display: "none" }} onChange={upload} />
       <Card th={th}>
         {!dImg ? (
-          <div onClick={() => fRef.current.click()} style={{ padding:"32px 20px",border:`2px dashed ${th.br}`,borderRadius:12,cursor:"pointer",textAlign:"center" }}>
-            <div style={{ width:60,height:60,borderRadius:18,background:th.al,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 14px" }}>
-              <I n="camera" size={28} color={th.ac} />
-            </div>
-            <div style={{ fontWeight:700,fontSize:17,color:th.tx,marginBottom:6 }}>{L.upload}</div>
-            <div style={{ fontSize:14,color:th.mt,marginBottom:16 }}>{L.fileFormat}</div>
+          <div onClick={() => fRef.current.click()} style={{ padding: "28px 20px", border: `2px dashed ${th.br}`, borderRadius: 12, cursor: "pointer", textAlign: "center" }}>
+            <div style={{ fontWeight: 700, fontSize: 16, color: th.tx, marginBottom: 6 }}>Upload Leaf Photo for Quality Check</div>
+            <div style={{ fontSize: 13, color: th.mt, marginBottom: 14 }}>{L.fileFormat}</div>
             <Btn>{L.btnChooseFile}</Btn>
           </div>
         ) : (
           <div>
-            <img src={dImg} alt="crop" style={{ width:"100%",maxHeight:230,borderRadius:12,objectFit:"cover",display:"block" }} />
-            <div style={{ display:"flex",gap:10,marginTop:12 }}>
+            <img src={dImg} alt="crop" style={{ width: "100%", maxHeight: 220, borderRadius: 12, objectFit: "cover", display: "block" }} />
+            <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
               <Btn full onClick={() => fRef.current.click()}><I n="refresh" size={15} color="#fff" />{L.btnNew}</Btn>
               <Btn full outline color={th.dg} onClick={() => { setDImg(null); setDRes(null); S.del("diag"); }}>
                 <I n="trash" size={15} color={th.dg} />{L.btnClear}
@@ -31,43 +43,52 @@ export default function Diagnose({ th, L, farm, dImg, setDImg, dBusy, dRes, setD
         )}
       </Card>
 
-      {dBusy && (
-        <Card th={th} style={{ textAlign:"center",padding:"28px 20px" }}>
-          <div style={{ width:56,height:56,borderRadius:16,background:th.al,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 14px" }}>
-            <I n="search" size={28} color={th.ac} style={{ animation:"spin 2s linear infinite" }} />
+      {dBusy && <Card th={th}><div style={{ fontSize: 14, color: th.sub }}>Checking image quality...</div></Card>}
+
+      {dRes && (
+        <Card th={th} style={{ borderLeft: "4px solid #d97706" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <strong style={{ color: th.tx }}>Image Quality &amp; Verification Notice</strong>
+            <Bdg color={dRes.quality_ok ? "#16a34a" : "#d97706"}>{dRes.quality_ok ? "Image Clear" : "Quality Check"}</Bdg>
           </div>
-          <div style={{ fontWeight:700,fontSize:17,marginBottom:6,color:th.tx }}>{L.analyzing}</div>
-          <div style={{ fontSize:14,color:th.sub }}>{L.diagScanning}</div>
+          {dRes.image_metrics && (
+            <div style={{ fontSize: 12, color: th.mt, marginBottom: 8 }}>
+              Resolution: {dRes.image_metrics.width}×{dRes.image_metrics.height}px · Brightness: {dRes.image_metrics.brightness} · Sharpness: {dRes.image_metrics.sharpness_score}
+            </div>
+          )}
+          {Array.isArray(dRes.quality_issues) && dRes.quality_issues.length > 0 && (
+            <ul style={{ margin: "6px 0", paddingLeft: 18, color: "#dc2626", fontSize: 13 }}>
+              {dRes.quality_issues.map((q, i) => <li key={i}>{q}</li>)}
+            </ul>
+          )}
+          <p style={{ fontSize: 13, lineHeight: 1.6, color: th.tx, margin: "8px 0 0" }}>
+            {dRes.limitation_notice || dRes.message}
+          </p>
         </Card>
       )}
 
-      {dRes && (
-        <Card th={th}>
-          <div style={{ display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:14 }}>
-            <div>
-              <div style={{ fontSize:13,fontWeight:600,color:th.mt,marginBottom:4 }}>{L.result.toUpperCase()}</div>
-              <div style={{ fontSize:20,fontWeight:700,color:th.tx }}>{dRes.disease}</div>
-              <div style={{ fontSize:14,color:th.sub,fontStyle:"italic" }}>{dRes.full}</div>
+      <Card th={th}>
+        <div style={{ fontWeight: 700, fontSize: 16, color: th.tx, marginBottom: 10 }}>Verified ICAR Symptom-Information Reference</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 12 }}>
+          <input value={cropFilter} onChange={e => setCropFilter(e.target.value)} placeholder="Filter crop (e.g. Paddy, Cotton, Wheat)" style={{ padding: 10, borderRadius: 8, border: `1px solid ${th.br}`, background: th.sa, color: th.tx }} />
+          <input value={symQuery} onChange={e => setSymQuery(e.target.value)} placeholder="Search symptoms (e.g. spots, yellow)" style={{ padding: 10, borderRadius: 8, border: `1px solid ${th.br}`, background: th.sa, color: th.tx }} />
+        </div>
+        {refItems.length === 0 ? (
+          <div style={{ fontSize: 13, color: th.mt }}>No matching pathology reference found. Contact Kisan Call Centre (1800-180-1551).</div>
+        ) : (
+          refItems.map(item => (
+            <div key={item.id} style={{ padding: 12, borderRadius: 10, background: th.sa, border: `1px solid ${th.br}`, marginBottom: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                <strong style={{ color: th.tx }}>{item.disease}</strong>
+                <Bdg color={item.severity === "High" ? "#dc2626" : "#d97706"}>{item.crop}</Bdg>
+              </div>
+              <div style={{ fontSize: 13, color: th.sub, marginBottom: 4 }}><strong>Symptoms:</strong> {item.symptoms}</div>
+              <div style={{ fontSize: 13, color: th.tx, marginBottom: 4 }}><strong>Management (ICAR):</strong> {item.treatment}</div>
+              <div style={{ fontSize: 12, color: th.mt }}><strong>Organic IPM:</strong> {item.organic}</div>
             </div>
-            <Bdg color={dRes.sev === "High" ? th.dg : "#d97706"}>{dRes.sev} Risk</Bdg>
-          </div>
-          <div style={{ marginBottom:14 }}>
-            <div style={{ display:"flex",justifyContent:"space-between",fontSize:14,marginBottom:3 }}>
-              <span style={{ color:th.mt,fontWeight:500 }}>{L.conf}</span>
-              <span style={{ fontWeight:700,color:th.ac }}>{dRes.conf}%</span>
-            </div>
-            <Bar value={dRes.conf} color={dRes.conf > 85 ? th.ac : "#d97706"} th={th} />
-          </div>
-          <div style={{ background:th.al,borderRadius:12,padding:14,borderLeft:`3px solid ${th.ac}`,marginBottom:14 }}>
-            <div style={{ fontSize:14,fontWeight:700,color:th.ac,marginBottom:8 }}>{L.treatment}</div>
-            <p style={{ fontSize:15,lineHeight:1.75,margin:0,color:th.tx }}>{dRes.tx}</p>
-          </div>
-          <div style={{ display:"flex",gap:10 }}>
-            <Btn full onClick={() => notify("Plan saved")}><I n="save" size={15} color="#fff" />Save</Btn>
-            <Btn full outline color={th.gd} onClick={() => notify("Shared")}><I n="share" size={15} color={th.gd} />Share</Btn>
-          </div>
-        </Card>
-      )}
+          ))
+        )}
+      </Card>
     </div>
   );
 }

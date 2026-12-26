@@ -1,63 +1,99 @@
 """
-AgriSync AI/ML/DL & SQLite Backend Server.
+AgriSync Production API & Static Server.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
 try:
+    from backend.advisory_engine import (
+        _load_gemini_key,
+        analyze_image_quality_and_guidance,
+        ask_rag_agronomist,
+        get_cacp_msp_reference,
+        get_verified_crop_advisory,
+        list_verified_regions,
+        search_verified_disease_symptoms,
+    )
     from backend.config import DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
     from backend.database import (
+        add_farm,
+        cache_live_mandis,
+        create_user_with_farm,
         get_govt_schemes,
-        get_mandi_prices,
-        get_recent_diagnoses,
+        get_user_by_id,
+        get_user_by_phone,
         init_db,
-        save_advisory,
         save_chat_log,
-        save_diagnosis,
     )
-    from backend.live_data import fetch_live_weather, fetch_official_agmarknet_mandis
-    from backend.ml_engine import (
-        CROP_ML_ENGINE,
-        LEAF_DL_MODEL,
-        MANDI_FORECASTER,
-        ask_gemini_agronomist,
-        decode_base64_image,
+    from backend.live_data import _load_env_var, fetch_live_weather, fetch_official_agmarknet_mandis
+    from backend.security import (
+        SlidingWindowRateLimiter,
+        create_session_token,
+        hash_password,
+        verify_password,
+        verify_session_token,
     )
 except ImportError:
+    from advisory_engine import (
+        _load_gemini_key,
+        analyze_image_quality_and_guidance,
+        ask_rag_agronomist,
+        get_cacp_msp_reference,
+        get_verified_crop_advisory,
+        list_verified_regions,
+        search_verified_disease_symptoms,
+    )
     from config import DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
     from database import (
+        add_farm,
+        cache_live_mandis,
+        create_user_with_farm,
         get_govt_schemes,
-        get_mandi_prices,
-        get_recent_diagnoses,
+        get_user_by_id,
+        get_user_by_phone,
         init_db,
-        save_advisory,
         save_chat_log,
-        save_diagnosis,
     )
-    from live_data import fetch_live_weather, fetch_official_agmarknet_mandis
-    from ml_engine import (
-        CROP_ML_ENGINE,
-        LEAF_DL_MODEL,
-        MANDI_FORECASTER,
-        ask_gemini_agronomist,
-        decode_base64_image,
+    from live_data import _load_env_var, fetch_live_weather, fetch_official_agmarknet_mandis
+    from security import (
+        SlidingWindowRateLimiter,
+        create_session_token,
+        hash_password,
+        verify_password,
+        verify_session_token,
     )
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logger = logging.getLogger("agrisync")
+
 DIST_DIR = ROOT_DIR / "dist"
+RATE_LIMITER = SlidingWindowRateLimiter(max_requests=45, window_seconds=60)
 
 
 class AgriSyncHandler(BaseHTTPRequestHandler):
+    def _client_ip(self) -> str:
+        return str(self.client_address[0] if self.client_address else "local")
+
+    def _auth_user_id(self) -> Optional[int]:
+        auth = self.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            parsed = verify_session_token(auth[7:].strip())
+            if parsed:
+                return parsed[0]
+        return None
+
     def do_OPTIONS(self) -> None:
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.end_headers()
 
     def do_GET(self) -> None:
@@ -68,52 +104,84 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
         if path == "/api/health":
             self._send_json({
                 "status": "ok",
-                "engine": "agrisync-india-ai-ml-dl-v1",
-                "models": {
-                    "leaf_dl": "MLPClassifier(128,64,32)",
-                    "crop_ml": "RandomForestClassifier+GradientBoostingRegressor",
-                    "mandi_ml": "GradientBoostingRegressor",
-                },
+                "engine": "agrisync-india-verified-v2",
                 "database": "sqlite3",
+                "automated_image_diagnosis": False,
+                "synthetic_forecasting": False,
             })
             return
 
+        if path == "/api/health/sources":
+            self._send_json({
+                "status": "ok",
+                "sources": {
+                    "sqlite_database": {"configured": True},
+                    "open_meteo_weather": {"configured": True, "type": "Forecast/Analysis (Not official IMD alert)"},
+                    "data_gov_agmarknet": {"configured": bool(_load_env_var("DATA_GOV_API_KEY"))},
+                    "gemini_rag": {"configured": bool(_load_gemini_key())},
+                    "icar_regional_reference": {"configured": True, "regions": len(list_verified_regions())},
+                },
+            })
+            return
+
+        if path == "/api/auth/me":
+            uid = self._auth_user_id()
+            if not uid:
+                self._send_json({"status": "error", "message": "Unauthorized"}, status=401)
+                return
+            user = get_user_by_id(uid)
+            if not user:
+                self._send_json({"status": "error", "message": "User not found"}, status=404)
+                return
+            self._send_json({"status": "success", "user": user})
+            return
+
+        if path == "/api/farms":
+            uid = self._auth_user_id()
+            if not uid:
+                self._send_json({"status": "error", "message": "Unauthorized"}, status=401)
+                return
+            user = get_user_by_id(uid)
+            self._send_json({"status": "success", "farms": user.get("farms", []) if user else []})
+            return
+
         if path == "/api/weather/live":
-            loc = qs.get("loc", ["Guntur"])[0]
+            loc = qs.get("loc", [""])[0]
             self._send_json({"status": "success", **fetch_live_weather(loc)})
             return
 
         if path == "/api/regions":
-            self._send_json({"status": "success", "regions": CROP_ML_ENGINE.list_regions()})
+            self._send_json({"status": "success", "regions": list_verified_regions()})
             return
 
         if path == "/api/market/mandis":
-            crop = qs.get("crop", [None])[0]
-            loc = qs.get("loc", [None])[0]
             state = qs.get("state", [None])[0]
-            live_ag = fetch_official_agmarknet_mandis(state=state)
-            rows = get_mandi_prices(crop=crop, loc=loc)
-            for row in rows:
-                row["forecast"] = MANDI_FORECASTER.forecast(
-                    row["modal_price"], row["msp"], row["arrivals_tonnes"], row["trend_7d"]
-                )
-            self._send_json({
-                "status": "success",
-                "source": live_ag["source"],
-                "live_agmarknet": live_ag["records"] if live_ag["live"] else [],
-                "mandis": rows,
-            })
+            district = qs.get("loc", [None])[0]
+            commodity = qs.get("crop", [None])[0]
+            live_ag = fetch_official_agmarknet_mandis(state=state, district=district, commodity=commodity)
+            if live_ag.get("available") and live_ag.get("records"):
+                cache_live_mandis(live_ag["records"], live_ag["source"])
+            self._send_json({"status": "success", "mandis": live_ag.get("records", []), **live_ag})
+            return
+
+        if path == "/api/market/msp":
+            self._send_json({"status": "success", **get_cacp_msp_reference()})
             return
 
         if path == "/api/market/schemes":
-            self._send_json({"status": "success", "schemes": get_govt_schemes()})
+            self._send_json({
+                "status": "success",
+                "source": "Official Government of India Portals",
+                "schemes": get_govt_schemes(),
+            })
             return
 
-        if path == "/api/diagnose/history":
-            self._send_json({"status": "success", "history": get_recent_diagnoses(limit=10)})
+        if path == "/api/diseases":
+            crop = qs.get("crop", [""])[0]
+            q = qs.get("q", [""])[0]
+            self._send_json({"status": "success", **search_verified_disease_symptoms(crop=crop, query=q)})
             return
 
-        # Serve built frontend from dist/ when available
         if path.startswith("/api/"):
             self.send_error(404, "API endpoint not found")
             return
@@ -139,6 +207,11 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path in ("/api/auth/login", "/api/auth/register", "/api/chat", "/api/diagnose"):
+            if not RATE_LIMITER.allow(self._client_ip()):
+                self._send_json({"status": "error", "message": "Rate limit exceeded. Please wait a minute."}, status=429)
+                return
+
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
@@ -147,51 +220,74 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
             self._send_json({"status": "error", "message": "Invalid JSON"}, status=400)
             return
 
+        if parsed.path == "/api/auth/register":
+            name = str(body.get("name", "")).strip()
+            phone = str(body.get("phone", "")).strip()
+            pw = str(body.get("password", ""))
+            lang = str(body.get("language", "en")).strip()
+            if len(name) < 2 or not phone.isdigit() or len(phone) != 10 or len(pw) < 6:
+                self._send_json({"status": "error", "message": "Provide valid name, 10-digit mobile, and password (6+ chars)."}, status=400)
+                return
+            if get_user_by_phone(phone):
+                self._send_json({"status": "error", "message": "Mobile number already registered."}, status=409)
+                return
+            user = create_user_with_farm(name, phone, hash_password(pw), lang, body.get("farm") or {})
+            token = create_session_token(user["id"], phone)
+            self._send_json({"status": "success", "token": token, "user": user}, status=201)
+            return
+
+        if parsed.path == "/api/auth/login":
+            phone = str(body.get("phone", "")).strip()
+            pw = str(body.get("password", ""))
+            u = get_user_by_phone(phone)
+            if not u or not verify_password(pw, u["password_hash"]):
+                self._send_json({"status": "error", "message": "Invalid mobile number or password."}, status=401)
+                return
+            token = create_session_token(u["id"], phone)
+            full_user = get_user_by_id(u["id"])
+            self._send_json({"status": "success", "token": token, "user": full_user})
+            return
+
+        if parsed.path == "/api/farms":
+            uid = self._auth_user_id()
+            if not uid:
+                self._send_json({"status": "error", "message": "Unauthorized"}, status=401)
+                return
+            farm = add_farm(uid, body)
+            self._send_json({"status": "success", "farm": farm}, status=201)
+            return
+
+        if parsed.path == "/api/advisory":
+            res = get_verified_crop_advisory(
+                district=str(body.get("district") or body.get("loc") or ""),
+                state=str(body.get("state") or ""),
+                season=str(body.get("season") or ""),
+                soil=str(body.get("soil") or ""),
+            )
+            self._send_json({"status": "success", **res})
+            return
+
         if parsed.path == "/api/diagnose":
             b64 = body.get("image_base64")
             if not b64:
                 self._send_json({"status": "error", "message": "Missing image_base64"}, status=400)
                 return
             try:
-                img_bytes = decode_base64_image(b64)
-                res = LEAF_DL_MODEL.predict_from_bytes(img_bytes)
-                res["id_db"] = save_diagnosis(res)
-                self._send_json({"status": "success", "diagnosis": res})
+                res = analyze_image_quality_and_guidance(str(b64))
+                self._send_json({"status": "success", **res})
             except Exception as e:
-                self._send_json({"status": "error", "message": f"Image decode/inference error: {e}"}, status=400)
-            return
-
-        if parsed.path == "/api/recommend-crops":
-            recs = CROP_ML_ENGINE.recommend(
-                loc=str(body.get("loc", "")),
-                soil=str(body.get("soil", "")),
-                season=str(body.get("season", "")),
-                n=body.get("n"),
-                p=body.get("p"),
-                k=body.get("k"),
-                temp=body.get("temp"),
-                humidity=body.get("humidity"),
-                ph=body.get("ph"),
-                rainfall=body.get("rainfall"),
-                acres=float(body.get("acres", 5.0)),
-            )
-            if recs:
-                save_advisory(
-                    district=str(body.get("loc", "Guntur")),
-                    soil=str(body.get("soil", "Black")),
-                    season=str(body.get("season", "Kharif")),
-                    top_crop=recs[0]["crop"],
-                    confidence=float(recs[0]["suitability_pct"]),
-                )
-            self._send_json({"status": "success", "recommendations": recs})
+                self._send_json({"status": "error", "message": f"Invalid image: {e}"}, status=400)
             return
 
         if parsed.path == "/api/chat":
             question = str(body.get("question", "")).strip()
+            if not question:
+                self._send_json({"status": "error", "message": "Question is required."}, status=400)
+                return
             farm = body.get("farm") or {}
-            mandis = get_mandi_prices()
-            res = ask_gemini_agronomist(farm, question, mandis)
-            save_chat_log(question, res["answer"], res.get("model", "unknown"))
+            lang = str(body.get("language") or "en")
+            res = ask_rag_agronomist(question, farm, language=lang)
+            save_chat_log(question, res["answer"], res.get("model", "rag"), user_id=self._auth_user_id())
             self._send_json({"status": "success", **res})
             return
 
@@ -207,13 +303,13 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def log_message(self, format: str, *args) -> None:
-        pass
+        logger.info("%s - %s", self._client_ip(), format % args)
 
 
 def main() -> None:
     init_db()
     server = ThreadingHTTPServer((DEFAULT_HOST, DEFAULT_PORT), AgriSyncHandler)
-    print(f"AgriSync AI/ML/DL Backend running at http://{DEFAULT_HOST}:{DEFAULT_PORT}/")
+    logger.info("AgriSync Production Server running at http://%s:%s/", DEFAULT_HOST, DEFAULT_PORT)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -63,11 +63,6 @@ export const MANDIS  = [
   { m:"Hyderabad",  p:2260, co:7300, g:5900, d:145, tr:2610 },
   { m:"Nalgonda",   p:2195, co:7050, g:5600, d:78,  tr:1404 },
 ];
-export const DIAG = [
-  { disease:"Late Blight",       full:"Phytophthora infestans", tx:"Apply Mancozeb 75% WP @ 2g/L. Remove affected leaves. Improve drainage. Use copper oxychloride.",              conf:94, sev:"High"   },
-  { disease:"Leaf Rust",         full:"Puccinia triticina",     tx:"Apply Propiconazole 25% EC @ 1ml/L. Ensure spacing for air circulation. Avoid overhead irrigation.",             conf:87, sev:"Medium" },
-  { disease:"Aphid Infestation", full:"Aphis gossypii",         tx:"Spray Imidacloprid 17.8% SL @ 0.5ml/L. Use neem oil as organic alternative. Introduce ladybird beetles.",       conf:91, sev:"Medium" },
-];
 export const GODOWNS = [
   { name:"NAFED Cold Storage",   loc:"Guntur",     d:8,  cap:"2,000 MT",  temp:"2-8°C",   rate:15, ok:true  },
   { name:"AP State Warehousing", loc:"Vijayawada", d:42, cap:"5,000 MT",  temp:"Ambient", rate:8,  ok:true  },
@@ -78,8 +73,4 @@ export const POSTS0 = [
   { id:1, av:"GV", author:"Gaurav",       time:"2h ago", text:"Using neem cake improved my paddy yield by 20% this season. Visible difference within 10 days.", likes:42, liked:false, comments:[{ a:"Suresh",  t:"Works great for cotton too!" }], crop:"Paddy",     loc:"Guntur"   },
   { id:2, av:"LD", author:"Lakshmi Devi", time:"5h ago", text:"AI drone spraying covered 10 acres in 2 hours. Uniform coverage and reduced chemical usage.",   likes:67, liked:false, comments:[],                                                  crop:"Cotton",    loc:"Warangal"  },
   { id:3, av:"SR", author:"Suresh Reddy", time:"1d ago", text:"Soil test showed potassium deficiency. Applied MOP at 25 kg/acre — visible improvement in 2 weeks.", likes:31, liked:false, comments:[{ a:"Lakshmi", t:"How much per acre?" }],    crop:"Groundnut", loc:"Nalgonda"  },
-];
-export const USERS = [
-  { ph:"9999999999", pw:"farmer123", name:"Gaurav",       acres:"12", loc:"Guntur",   soil:"Black", wsrc:"Canal",    farm:"Gaurav's Farm" },
-  { ph:"8888888888", pw:"kisan456",  name:"Lakshmi Devi", acres:"8",  loc:"Warangal", soil:"Red",   wsrc:"Borewell", farm:"Green Acres"   },
 ];

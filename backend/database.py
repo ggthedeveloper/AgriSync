@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 import json
 import sqlite3
 from pathlib import Path
@@ -15,6 +14,7 @@ except ImportError:
 def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path or DB_PATH))
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
@@ -24,18 +24,46 @@ def init_db(db_path: Optional[Path] = None) -> None:
         cur = conn.cursor()
         cur.executescript(
             """
-            CREATE TABLE IF NOT EXISTS mandi_prices (
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                phone TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                language TEXT NOT NULL DEFAULT 'en',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS farms (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                state TEXT NOT NULL DEFAULT '',
+                district TEXT NOT NULL,
+                block_tehsil TEXT NOT NULL DEFAULT '',
+                village TEXT NOT NULL DEFAULT '',
+                acres REAL NOT NULL DEFAULT 1.0,
+                soil_type TEXT NOT NULL DEFAULT '',
+                water_source TEXT NOT NULL DEFAULT '',
+                season TEXT NOT NULL DEFAULT 'Kharif',
+                lat REAL,
+                lng REAL,
+                is_primary INTEGER NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS live_mandi_cache (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 mandi TEXT NOT NULL,
                 district TEXT NOT NULL,
                 state TEXT NOT NULL,
-                crop TEXT NOT NULL,
+                commodity TEXT NOT NULL,
                 min_price REAL NOT NULL,
                 modal_price REAL NOT NULL,
                 max_price REAL NOT NULL,
-                msp REAL NOT NULL,
-                arrivals_tonnes REAL NOT NULL,
-                trend_7d REAL NOT NULL
+                arrival_date TEXT NOT NULL,
+                source TEXT NOT NULL,
+                fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
 
             CREATE TABLE IF NOT EXISTS govt_schemes (
@@ -46,29 +74,9 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 portal TEXT NOT NULL
             );
 
-            CREATE TABLE IF NOT EXISTS diagnoses (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                crop TEXT NOT NULL,
-                disease TEXT NOT NULL,
-                severity TEXT NOT NULL,
-                confidence REAL NOT NULL,
-                symptoms TEXT NOT NULL,
-                treatment TEXT NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-
-            CREATE TABLE IF NOT EXISTS advisories (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                district TEXT NOT NULL,
-                soil TEXT NOT NULL,
-                season TEXT NOT NULL,
-                top_crop TEXT NOT NULL,
-                confidence REAL NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-
             CREATE TABLE IF NOT EXISTS chat_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER,
                 question TEXT NOT NULL,
                 answer TEXT NOT NULL,
                 model TEXT NOT NULL,
@@ -77,71 +85,113 @@ def init_db(db_path: Optional[Path] = None) -> None:
             """
         )
         conn.commit()
-        seed_reference_data(conn)
+        seed_schemes(conn)
     finally:
         conn.close()
 
 
-def seed_reference_data(conn: sqlite3.Connection) -> None:
+def seed_schemes(conn: sqlite3.Connection) -> None:
     cur = conn.cursor()
-    mandi_count = cur.execute("SELECT COUNT(*) FROM mandi_prices").fetchone()[0]
-    mandi_csv = DATA_DIR / "india_mandi_prices.csv"
-    if mandi_csv.is_file():
-        with mandi_csv.open("r", encoding="utf-8") as f:
-            csv_rows = list(csv.DictReader(f))
-        if mandi_count != len(csv_rows):
-            cur.execute("DELETE FROM mandi_prices")
-            mandi_count = 0
-    if mandi_count == 0:
-        if mandi_csv.is_file():
-            with mandi_csv.open("r", encoding="utf-8") as f:
-                for row in csv.DictReader(f):
-                    cur.execute(
-                        """
-                        INSERT INTO mandi_prices
-                        (mandi, district, state, crop, min_price, modal_price, max_price, msp, arrivals_tonnes, trend_7d)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            row["mandi"],
-                            row["district"],
-                            row["state"],
-                            row["crop"],
-                            float(row["min_price"]),
-                            float(row["modal_price"]),
-                            float(row["max_price"]),
-                            float(row["msp"]),
-                            float(row["arrivals_tonnes"]),
-                            float(row["trend_7d"]),
-                        ),
-                    )
-
-    scheme_count = cur.execute("SELECT COUNT(*) FROM govt_schemes").fetchone()[0]
-    if scheme_count == 0:
-        schemes_json = DATA_DIR / "india_govt_schemes.json"
-        if schemes_json.is_file():
-            for item in json.loads(schemes_json.read_text(encoding="utf-8")):
-                cur.execute(
-                    "INSERT OR IGNORE INTO govt_schemes (id, name, benefit, eligibility, portal) VALUES (?, ?, ?, ?, ?)",
-                    (item["id"], item["name"], item["benefit"], item["eligibility"], item["portal"]),
-                )
+    schemes_json = DATA_DIR / "india_govt_schemes.json"
+    if schemes_json.is_file():
+        for item in json.loads(schemes_json.read_text(encoding="utf-8")):
+            cur.execute(
+                "INSERT OR IGNORE INTO govt_schemes (id, name, benefit, eligibility, portal) VALUES (?, ?, ?, ?, ?)",
+                (item["id"], item["name"], item["benefit"], item["eligibility"], item["portal"]),
+            )
     conn.commit()
 
 
-def get_mandi_prices(crop: Optional[str] = None, loc: Optional[str] = None, db_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+def create_user_with_farm(
+    name: str,
+    phone: str,
+    password_hash: str,
+    language: str,
+    farm_data: Dict[str, Any],
+    db_path: Optional[Path] = None,
+) -> Dict[str, Any]:
     conn = get_connection(db_path)
     try:
-        if crop:
-            rows = conn.execute(
-                "SELECT * FROM mandi_prices WHERE LOWER(crop) = LOWER(?) ORDER BY modal_price DESC", (crop,)
-            ).fetchall()
-        else:
-            rows = conn.execute("SELECT * FROM mandi_prices ORDER BY state, mandi").fetchall()
-        items = [dict(r) for r in rows]
-        if loc:
-            q = loc.strip().lower()
-            items.sort(key=lambda x: (0 if (q in x["district"].lower() or q in x["state"].lower()) else 1, -x["modal_price"]))
-        return items
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO users (name, phone, password_hash, language) VALUES (?, ?, ?, ?)",
+            (name, phone, password_hash, language),
+        )
+        user_id = int(cur.lastrowid)
+        cur.execute(
+            """
+            INSERT INTO farms (user_id, name, state, district, block_tehsil, village, acres, soil_type, water_source, season, is_primary)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+            """,
+            (
+                user_id,
+                str(farm_data.get("name") or f"{name}'s Farm"),
+                str(farm_data.get("state") or ""),
+                str(farm_data.get("district") or ""),
+                str(farm_data.get("block_tehsil") or ""),
+                str(farm_data.get("village") or ""),
+                float(farm_data.get("acres") or 1.0),
+                str(farm_data.get("soil_type") or ""),
+                str(farm_data.get("water_source") or ""),
+                str(farm_data.get("season") or "Kharif"),
+            ),
+        )
+        conn.commit()
+        return get_user_by_id(user_id, db_path=db_path)
+    finally:
+        conn.close()
+
+
+def get_user_by_phone(phone: str, db_path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute("SELECT * FROM users WHERE phone = ?", (phone,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def get_user_by_id(user_id: int, db_path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute("SELECT id, name, phone, language, created_at FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            return None
+        user = dict(row)
+        farms = conn.execute("SELECT * FROM farms WHERE user_id = ? ORDER BY is_primary DESC, id ASC", (user_id,)).fetchall()
+        user["farms"] = [dict(f) for f in farms]
+        return user
+    finally:
+        conn.close()
+
+
+def add_farm(user_id: int, farm_data: Dict[str, Any], db_path: Optional[Path] = None) -> Dict[str, Any]:
+    conn = get_connection(db_path)
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO farms (user_id, name, state, district, block_tehsil, village, acres, soil_type, water_source, season, lat, lng, is_primary)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                str(farm_data.get("name") or "New Farm"),
+                str(farm_data.get("state") or ""),
+                str(farm_data.get("district") or ""),
+                str(farm_data.get("block_tehsil") or ""),
+                str(farm_data.get("village") or ""),
+                float(farm_data.get("acres") or 1.0),
+                str(farm_data.get("soil_type") or ""),
+                str(farm_data.get("water_source") or ""),
+                str(farm_data.get("season") or "Kharif"),
+                farm_data.get("lat"),
+                farm_data.get("lng"),
+                1 if farm_data.get("is_primary") else 0,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM farms WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
     finally:
         conn.close()
 
@@ -155,54 +205,42 @@ def get_govt_schemes(db_path: Optional[Path] = None) -> List[Dict[str, Any]]:
         conn.close()
 
 
-def save_diagnosis(record: Dict[str, Any], db_path: Optional[Path] = None) -> int:
+def cache_live_mandis(records: List[Dict[str, Any]], source: str, db_path: Optional[Path] = None) -> None:
+    if not records:
+        return
     conn = get_connection(db_path)
     try:
-        cur = conn.execute(
-            "INSERT INTO diagnoses (crop, disease, severity, confidence, symptoms, treatment) VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                str(record.get("crop", "Unknown")),
-                str(record.get("disease", "Unknown")),
-                str(record.get("severity", "Moderate")),
-                float(record.get("confidence", 0.0)),
-                str(record.get("symptoms", "")),
-                str(record.get("treatment", "")),
-            ),
-        )
+        cur = conn.cursor()
+        cur.execute("DELETE FROM live_mandi_cache")
+        for r in records:
+            cur.execute(
+                """
+                INSERT INTO live_mandi_cache (mandi, district, state, commodity, min_price, modal_price, max_price, arrival_date, source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    r.get("mandi", ""),
+                    r.get("district", ""),
+                    r.get("state", ""),
+                    r.get("crop", ""),
+                    float(r.get("min_price") or 0),
+                    float(r.get("modal_price") or 0),
+                    float(r.get("max_price") or 0),
+                    r.get("arrival_date", ""),
+                    source,
+                ),
+            )
         conn.commit()
-        return int(cur.lastrowid)
     finally:
         conn.close()
 
 
-def get_recent_diagnoses(limit: int = 10, db_path: Optional[Path] = None) -> List[Dict[str, Any]]:
-    conn = get_connection(db_path)
-    try:
-        rows = conn.execute("SELECT * FROM diagnoses ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        conn.close()
-
-
-def save_advisory(district: str, soil: str, season: str, top_crop: str, confidence: float, db_path: Optional[Path] = None) -> int:
+def save_chat_log(question: str, answer: str, model: str, user_id: Optional[int] = None, db_path: Optional[Path] = None) -> int:
     conn = get_connection(db_path)
     try:
         cur = conn.execute(
-            "INSERT INTO advisories (district, soil, season, top_crop, confidence) VALUES (?, ?, ?, ?, ?)",
-            (district, soil, season, top_crop, confidence),
-        )
-        conn.commit()
-        return int(cur.lastrowid)
-    finally:
-        conn.close()
-
-
-def save_chat_log(question: str, answer: str, model: str, db_path: Optional[Path] = None) -> int:
-    conn = get_connection(db_path)
-    try:
-        cur = conn.execute(
-            "INSERT INTO chat_logs (question, answer, model) VALUES (?, ?, ?)",
-            (question, answer, model),
+            "INSERT INTO chat_logs (user_id, question, answer, model) VALUES (?, ?, ?, ?)",
+            (user_id, question, answer, model),
         )
         conn.commit()
         return int(cur.lastrowid)

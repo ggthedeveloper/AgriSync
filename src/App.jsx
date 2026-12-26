@@ -1,7 +1,7 @@
 import Footer from "./components/Footer";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { TR, LANGS } from "./data/translations";
-import { PLANS, PORDER, PAGEPLANS, WEATHER, LCROPS, DIAG, POSTS0, AP_REG, OT_REG } from "./data/constants";
+import { PLANS, PORDER, PAGEPLANS, LCROPS, POSTS0, AP_REG, OT_REG } from "./data/constants";
 import { S } from "./utils/storage";
 import { postJSON, getJSON, fileToDataUrl } from "./utils/api";
 import { TH } from "./utils/theme";
@@ -65,7 +65,7 @@ export default function App({ user, onLogout, initLang }) {
       .catch(() => {});
     return () => { active = false; };
   }, [farm.loc]);
-  const WT    = liveWT || WEATHER[farm.loc] || WEATHER.default;
+  const WT    = liveWT || { available: false, live: false };
   const crops = LCROPS[farm.loc]   || LCROPS.default;
 
   const [dImg, setDImg] = useState(null);
@@ -79,29 +79,14 @@ export default function App({ user, onLogout, initLang }) {
     try {
       const b64 = await fileToDataUrl(f);
       const data = await postJSON("/api/diagnose", { image_base64: b64 }, 12000);
-      if (data?.status === "success" && data.diagnosis) {
-        const d = data.diagnosis;
-        const mapped = {
-          name: d.disease,
-          crop: d.crop,
-          sev: d.severity,
-          conf: Math.round(d.confidence),
-          c: d.severity === "High" ? "#dc2626" : d.severity === "Low" ? "#16a34a" : "#d97706",
-          symptoms: d.symptoms,
-          treat: d.treatment,
-          organic: d.organic,
-          model: d.model,
-          features: d.features,
-        };
-        setDBusy(false); setDRes(mapped); S.set("diag", mapped);
-        notify(`DL Model (${d.model}): ${d.disease}`);
+      if (data?.status === "success") {
+        setDBusy(false); setDRes(data); S.set("diag", data);
+        notify("Image quality checked — review ICAR symptom guide below.");
         return;
       }
-    } catch {
-      // Fallback to local pathology library if backend offline
-    }
-    const r = DIAG[Math.floor(Math.random() * DIAG.length)];
-    setDBusy(false); setDRes(r); S.set("diag", r);
+    } catch {}
+    setDBusy(false);
+    setDRes({ unavailable: true, message: "Verified data currently unavailable. Backend unreachable." });
   };
 
   const [advDone, setAdvDone] = useState(() => S.get("adv", false));

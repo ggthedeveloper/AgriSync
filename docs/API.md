@@ -1,9 +1,13 @@
-# AgriSync REST API
+# AgriSync REST API Reference
 
-- `GET /api/health` — Returns backend engine and active DL/ML model status.
-- `GET /api/market/mandis` — Returns Indian APMC mandi prices from SQLite with ML 7-day forecast.
-- `GET /api/market/schemes` — Returns Government of India farmer schemes from SQLite.
-- `POST /api/diagnose` — Accepts `{ "image_base64": "..." }`, runs DL leaf inference, persists to SQLite.
-- `GET /api/diagnose/history` — Returns recent persisted leaf diagnoses.
-- `POST /api/recommend-crops` — Runs ML crop suitability + yield + profit estimation.
-- `POST /api/chat` — Answers farmer questions via Gemini grounded in farm & mandi context.
+- `GET /api/health` — Engine status and explicit capability flags (`automated_image_diagnosis: false`, `synthetic_forecasting: false`).
+- `GET /api/health/sources` — Live configuration status of SQLite, Open-Meteo, `data.gov.in` AGMARKNET, Gemini RAG, and ICAR regional coverage.
+- `POST /api/auth/register` / `POST /api/auth/login` / `GET /api/auth/me` — Farmer registration, PBKDF2 login, and Bearer token verification.
+- `GET /api/farms` / `POST /api/farms` — Multi-farm management per authenticated farmer.
+- `GET /api/weather/live?loc=<district>` — Open-Meteo Indian geocoding + forecast (explicitly distinguished from official IMD alerts).
+- `POST /api/advisory` — Strict district/season ICAR/SAU regional crop advisory (no silent substitution).
+- `GET /api/market/mandis` — Live `data.gov.in` AGMARKNET prices (or explicit unavailable state when unconfigured).
+- `GET /api/market/msp` — GoI CACP MSP reference rates.
+- `GET /api/market/schemes` — Verified Government of India farmer welfare schemes.
+- `POST /api/diagnose` / `GET /api/diseases` — PIL image quality check + ICAR symptom-information assistant (automated visual diagnosis disabled).
+- `POST /api/chat` — Multilingual (`en`, `hi`, etc.) source-grounded RAG assistant with citations.

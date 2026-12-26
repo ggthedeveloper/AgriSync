@@ -1,11 +1,17 @@
-# AgriSync India AI/ML/DL Architecture
+# AgriSync Production Architecture
 
-AgriSync pairs a React + Vite frontend with a Python AI/ML/DL & SQLite backend (`backend/`).
+AgriSync is a trust-first digital agriculture platform built on React + Vite and a Python HTTP + SQLite backend.
 
-## Layers
+## Core Design Principles
 
-1. **Deep Learning Vision (`LeafDiseaseDLModel`):** `PIL` extracts an 8-D leaf pathology vector (ExG greenness, chlorosis, necrosis, RGB stats, edge contrast) fed into a 3-hidden-layer `MLPClassifier(128, 64, 32)`.
-2. **Crop & Yield ML (`CropYieldMLEngine`):** `RandomForestClassifier` + `GradientBoostingRegressor` trained on ICAR-calibrated Indian soil, climate, and MSP records (`data/india_soil_crop_dataset.csv`).
-3. **Mandi Price Forecaster (`MandiPriceForecaster`):** `GradientBoostingRegressor` forecasting 7-day APMC modal price outlook (`Bullish`, `Stable`, `Soft`).
-4. **SQLite Database (`backend/database.py`):** Stores APMC mandi prices, GoI schemes, leaf diagnoses, advisories, and chatbot logs.
-5. **Gemini Agronomist (`ask_gemini_agronomist`):** Grounded in farmer soil, district, and live mandi MSP data.
+- **Zero Fabricated Data:** No synthetic ML training, no sample mandi prices mixed into live feeds, and no silent district/state substitution.
+- **Explicit Source & Timestamp Attribution:** Every weather, MSP, scheme, and advisory payload includes `source` and `retrieved_at`.
+- **Honest Unavailable States:** Missing external API keys or unsupported districts explicitly return `"Verified data currently unavailable."`
+
+## Backend Modules (`backend/`)
+
+- `backend/security.py`: PBKDF2-SHA256 password hashing (120,000 iterations), HMAC-SHA256 signed session tokens, and per-IP sliding-window rate limiting.
+- `backend/database.py`: SQLite schema (`users`, `farms`, `live_mandi_cache`, `govt_schemes`, `chat_logs`) with foreign keys.
+- `backend/live_data.py`: Open-Meteo geocoding & meteorological forecast client (clearly distinguished from official IMD alerts) and official `data.gov.in` AGMARKNET client.
+- `backend/advisory_engine.py`: Strict district/season ICAR/SAU crop advisory, CACP MSP reference, PIL image quality verification + ICAR symptom reference (automated image diagnosis intentionally disabled), and source-grounded RAG over indexed verified documents.
+- `backend/server.py`: REST API + static `dist/` server with structured logging and `/api/health/sources`.
