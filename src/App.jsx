@@ -1,9 +1,9 @@
 import Footer from "./components/Footer";
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { TR, LANGS } from "./data/translations";
 import { PLANS, PORDER, PAGEPLANS, WEATHER, LCROPS, DIAG, POSTS0, AP_REG, OT_REG } from "./data/constants";
 import { S } from "./utils/storage";
-import { postJSON, fileToDataUrl } from "./utils/api";
+import { postJSON, getJSON, fileToDataUrl } from "./utils/api";
 import { TH } from "./utils/theme";
 import { I } from "./components/Icons";
 import { Modal, Btn, Inp, Sel, FL, Bdg, SL } from "./components/UI";
@@ -57,7 +57,15 @@ export default function App({ user, onLogout, initLang }) {
   const setFarm = useCallback(v => {
     setFarmS(p => { const n = typeof v === "function" ? v(p) : v; S.set("farm", n); return n; });
   }, []);
-  const WT    = WEATHER[farm.loc]  || WEATHER.default;
+  const [liveWT, setLiveWT] = useState(null);
+  useEffect(() => {
+    let active = true;
+    getJSON(`/api/weather/live?loc=${encodeURIComponent(farm.loc)}`, 6000)
+      .then(d => { if (active && d?.live) setLiveWT(d); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [farm.loc]);
+  const WT    = liveWT || WEATHER[farm.loc] || WEATHER.default;
   const crops = LCROPS[farm.loc]   || LCROPS.default;
 
   const [dImg, setDImg] = useState(null);
