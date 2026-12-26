@@ -362,3 +362,31 @@ def test_live_voice_history_passed_to_gemini_and_chemical_guard_preserved(monkey
     chem_res = ask_rag_agronomist("what pesticide spray dosage for tomato", {}, history=history, voice_mode=True)
     assert chem_res["available"] is False
     assert chem_res["model"] == "chemical-safety-guard"
+
+
+def test_multilingual_chat_and_voice_greetings_weather_and_rag(monkeypatch):
+    from backend.advisory_engine import ask_rag_agronomist, retrieve_verified_context
+    # Localized greetings
+    hi_greet = ask_rag_agronomist("नमस्ते", {"loc": "Lucknow"}, language="hi")
+    assert hi_greet["model"] == "greeting-assistant" and "Lucknow" in hi_greet["answer"]
+    ta_greet = ask_rag_agronomist("வணக்கம்", {"loc": "Thanjavur"}, language="ta")
+    assert ta_greet["model"] == "greeting-assistant" and "Thanjavur" in ta_greet["answer"]
+
+    # Regional script crop RAG mapping (Telugu & Tamil rice disease queries)
+    te_cites = retrieve_verified_context("వరి ఆకు మచ్చ నివారణ", {})
+    assert len(te_cites) >= 1 and te_cites[0]["supported_crop"] == "rice"
+    ta_cites = retrieve_verified_context("நெல் குலை நோய் மேலாண்மை", {})
+    assert len(ta_cites) >= 1 and ta_cites[0]["supported_crop"] == "rice"
+
+    # Gemini receives explicit native language instruction for multilingual replies
+    captured = {}
+    monkeypatch.setattr("backend.advisory_engine._load_gemini_key", lambda: "test-key")
+    monkeypatch.setattr("backend.advisory_engine._call_gemini", lambda p, timeout=12: (captured.setdefault("prompts", []).append(p) or ("தமிழில் பதில்", "gemini-3.5-flash-lite")))
+    monkeypatch.setattr("backend.live_data.fetch_live_weather", lambda loc, state="": {
+        "available": True, "loc": loc, "state": "Tamil Nadu", "t": 31, "c": "Clear", "h": 65, "w": 12, "r": 10, "retrieved_at": "2026-12-26T12:00:00+00:00"
+    })
+
+    w_res = ask_rag_agronomist("இன்றைய வானிலை", {"loc": "Thanjavur"}, language="ta", voice_mode=True)
+    assert w_res["model"] == "live-open-meteo"
+    assert "Tamil (தமிழ் script)" in captured["prompts"][0]
+    assert "31°C" in captured["prompts"][0]

@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from "react";
 import { TR } from "../data/translations";
+import { AI_LANGS, AI_SPEECH_CODES, AI_COPY } from "../data/aiLanguages";
 import { S } from "../utils/storage";
 import { postJSON } from "../utils/api";
 import { I } from "./Icons";
 
-const LANG_CODES = { en: "en-IN", te: "te-IN", hi: "hi-IN", mr: "mr-IN", ta: "ta-IN" };
 const UNAVAILABLE_MSG = "Verified data currently unavailable. The AI assistant backend could not be reached.";
 
 function toSpokenText(text) {
@@ -47,6 +47,10 @@ function formatCallTime(sec) {
 export function AIChatbot({ lang = "en", th = {}, farm = null }) {
   const L = TR[lang] || TR.en;
   const [open, setOpen] = useState(false);
+  const [aiLang, setAiLang] = useState(() => {
+    const savedLang = S.get("ai_lang");
+    return savedLang && AI_COPY[savedLang] ? savedLang : (AI_COPY[lang] ? lang : "en");
+  });
   const [messages, setMessages] = useState(() => {
     const saved = S.get("chatbot_messages");
     return saved ? JSON.parse(saved) : [];
@@ -77,7 +81,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
   const loadingRef = useRef(loading);
   const speakingRef = useRef(false);
   const turnLockRef = useRef(false);
-  const langRef = useRef(lang);
+  const aiLangRef = useRef(aiLang);
   const ttsTimerRef = useRef(null);
   const rearmTimerRef = useRef(null);
 
@@ -85,7 +89,18 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
   liveModeRef.current = liveMode;
   micMutedRef.current = micMuted;
   loadingRef.current = loading;
-  langRef.current = lang;
+  aiLangRef.current = aiLang;
+
+  const T = AI_COPY[aiLang] || AI_COPY.en;
+  const activeLangMeta = AI_LANGS.find((l) => l.code === aiLang) || AI_LANGS[0];
+
+  useEffect(() => {
+    if (lang && AI_COPY[lang] && lang !== aiLangRef.current) {
+      setAiLang(lang);
+      aiLangRef.current = lang;
+      S.set("ai_lang", lang);
+    }
+  }, [lang]);
 
   useEffect(() => {
     msgEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -129,7 +144,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       setLiveState("paused");
-      setLiveError("Live voice mic isn't supported in this browser. Type below and AgriSync will answer aloud.");
+      setLiveError("Voice mic isn't supported in this browser. Type below and AgriSync will reply.");
       return;
     }
     if (liveRecRef.current) return;
@@ -138,7 +153,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
       const r = new SR();
       r.continuous = false;
       r.interimResults = true;
-      r.lang = LANG_CODES[langRef.current] || "en-IN";
+      r.lang = AI_SPEECH_CODES[aiLangRef.current] || "en-IN";
 
       r.onstart = () => {
         if (!liveModeRef.current) {
@@ -172,7 +187,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
           setMicMuted(true);
           micMutedRef.current = true;
           setLiveState("error");
-          setLiveError("Microphone access was denied. Allow mic permissions or type below to talk.");
+          setLiveError("Microphone access denied. Allow mic permission or type below.");
         }
       };
 
@@ -208,7 +223,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     stopSpeech();
     try {
       const utt = new SpeechSynthesisUtterance(clean);
-      const targetLang = LANG_CODES[langRef.current] || "en-IN";
+      const targetLang = AI_SPEECH_CODES[aiLangRef.current] || "en-IN";
       utt.lang = targetLang;
       utt.rate = 0.96;
 
@@ -235,12 +250,25 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
       if (liveModeRef.current) setLiveState("speaking");
       window.speechSynthesis.speak(utt);
 
-      // Watchdog fallback in case browser speechSynthesis drops onend
       const approxMs = Math.min(24000, Math.max(4500, clean.split(/\s+/).length * 520));
       ttsTimerRef.current = setTimeout(finish, approxMs);
     } catch {
       speakingRef.current = false;
       onComplete?.();
+    }
+  };
+
+  const switchAiLang = (nextCode) => {
+    if (!AI_COPY[nextCode]) return;
+    setAiLang(nextCode);
+    aiLangRef.current = nextCode;
+    S.set("ai_lang", nextCode);
+    stopSpeech();
+    if (liveModeRef.current) {
+      stopLiveRecognition();
+      if (!micMutedRef.current && !loadingRef.current) {
+        setTimeout(() => startLiveListening(), 120);
+      }
     }
   };
 
@@ -252,6 +280,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     }
 
     const isLiveTurn = Boolean(opts.fromLiveVoice || liveModeRef.current);
+    const activeCode = aiLangRef.current;
     turnLockRef.current = true;
     stopSpeech();
     if (isLiveTurn) {
@@ -280,7 +309,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
         {
           question: userPrompt,
           farm: activeFarm,
-          language: lang,
+          language: activeCode,
           history: recentHistory,
           voice_mode: isLiveTurn,
         },
@@ -324,7 +353,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     const r = new SR();
     r.continuous = false;
     r.interimResults = true;
-    r.lang = LANG_CODES[lang] || "en-IN";
+    r.lang = AI_SPEECH_CODES[aiLang] || "en-IN";
     r.onresult = (e) => {
       const t = Array.from(e.results).map((x) => x[0].transcript).join("");
       setInput(t);
@@ -335,7 +364,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     r.onend = () => { if (!liveModeRef.current) setListening(false); };
     r.onerror = () => { if (!liveModeRef.current) setListening(false); };
     recRef.current = r;
-  }, [lang]);
+  }, [aiLang]);
 
   useEffect(() => {
     return () => {
@@ -370,14 +399,14 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     setInterimText("");
     setLiveError("");
 
+    const copyNow = AI_COPY[aiLangRef.current] || AI_COPY.en;
     const latestBot = [...messagesRef.current].reverse().find((m) => m.role === "bot");
     if (latestBot) {
       setLiveReply({ text: latestBot.text, citations: latestBot.citations || [] });
       setTimeout(() => startLiveListening(), 150);
     } else {
-      const intro = "Namaste! I am listening. Ask me about weather, crops, schemes, or anything on your mind.";
-      setLiveReply({ text: intro, citations: [] });
-      speakText(intro, () => {
+      setLiveReply({ text: copyNow.introVoice, citations: [] });
+      speakText(copyNow.introVoice, () => {
         if (liveModeRef.current && !micMutedRef.current) startLiveListening();
       });
     }
@@ -429,77 +458,125 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
   };
 
   const statusMeta = {
-    listening: { label: "Listening to you...", dot: "#22c55e", bg: "rgba(34,197,94,0.14)", ring: "#16a34a" },
-    thinking:  { label: "Thinking & checking verified sources...", dot: "#f59e0b", bg: "rgba(245,158,11,0.14)", ring: "#d97706" },
-    speaking:  { label: "AgriSync AI speaking · Tap Mic to interrupt", dot: "#14b8a6", bg: "rgba(20,184,166,0.14)", ring: "#0d9488" },
-    paused:    { label: "Mic paused · Tap Resume or type below", dot: "#94a3b8", bg: "rgba(148,163,184,0.15)", ring: "#64748b" },
-    error:     { label: "Voice access needed", dot: "#ef4444", bg: "rgba(239,68,68,0.12)", ring: "#dc2626" },
-    idle:      { label: "Ready", dot: "#16a34a", bg: "rgba(22,163,74,0.1)", ring: "#16a34a" },
-  }[liveState] || { label: "Ready", dot: "#16a34a", bg: "rgba(22,163,74,0.1)", ring: "#16a34a" };
+    listening: { label: T.listening, dot: "#22c55e", bg: "rgba(34,197,94,0.14)", ring: "#16a34a" },
+    thinking:  { label: T.thinking, dot: "#f59e0b", bg: "rgba(245,158,11,0.14)", ring: "#d97706" },
+    speaking:  { label: T.speaking, dot: "#14b8a6", bg: "rgba(20,184,166,0.14)", ring: "#0d9488" },
+    paused:    { label: T.paused, dot: "#94a3b8", bg: "rgba(148,163,184,0.15)", ring: "#64748b" },
+    error:     { label: T.error, dot: "#ef4444", bg: "rgba(239,68,68,0.12)", ring: "#dc2626" },
+    idle:      { label: T.ready, dot: "#16a34a", bg: "rgba(22,163,74,0.1)", ring: "#16a34a" },
+  }[liveState] || { label: T.ready, dot: "#16a34a", bg: "rgba(22,163,74,0.1)", ring: "#16a34a" };
 
   return (
-    <div style={{ position: "fixed", bottom: open ? "0" : "24px", right: open ? "0" : "20px", zIndex: open ? 1100 : 1000, width: open ? "min(400px, 100vw)" : "auto", fontFamily: "inherit" }}>
+    <div style={{ position: "fixed", bottom: open ? "0" : "24px", right: open ? "0" : "20px", zIndex: open ? 1100 : 1000, width: open ? "min(410px, 100vw)" : "auto", fontFamily: "inherit" }}>
       <style>{`
         @keyframes asLivePulse { 0% { transform: scale(1); opacity: 0.7; } 70% { transform: scale(1.36); opacity: 0; } 100% { transform: scale(1.36); opacity: 0; } }
         @keyframes asVoiceWave { 0%, 100% { height: 8px; } 50% { height: 24px; } }
       `}</style>
 
-      <div style={{ width: open ? "100%" : "0", height: open ? "580px" : "0", background: th.card || th.bg || "#fff", borderRadius: "16px 16px 0 0", boxShadow: open ? "0 -4px 28px rgba(0,0,0,0.24)" : "none", display: "flex", flexDirection: "column", overflow: "hidden", transition: "all 0.25s", border: open ? `1px solid ${th.br || "#e2e8f0"}` : "none" }}>
-        {/* Header */}
-        <div style={{ background: liveMode ? "linear-gradient(135deg, #065f46, #0f766e)" : "linear-gradient(135deg, #16a34a, #0d9488)", color: "#fff", padding: "12px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-            <I n="agriAi" size={20} color="#fff" />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", gap: 6 }}>
-                <span>AgriSync AI &amp; Voice</span>
-                {liveMode && (
-                  <span style={{ fontSize: 10, fontWeight: 800, background: "#ef4444", padding: "2px 6px", borderRadius: 999, letterSpacing: 0.4 }}>
-                    LIVE · {formatCallTime(callSeconds)}
-                  </span>
-                )}
-              </div>
-              <div style={{ fontSize: 11, opacity: 0.86 }}>
-                {liveMode ? `1-on-1 Voice Session · ${lang.toUpperCase()}` : `Verified PDF RAG · ${lang.toUpperCase()}`}
+      <div style={{ width: open ? "100%" : "0", height: open ? "590px" : "0", background: th.card || th.bg || "#fff", borderRadius: "16px 16px 0 0", boxShadow: open ? "0 -4px 28px rgba(0,0,0,0.24)" : "none", display: "flex", flexDirection: "column", overflow: "hidden", transition: "all 0.25s", border: open ? `1px solid ${th.br || "#e2e8f0"}` : "none" }}>
+        {/* Header + Multi-Language Strip */}
+        <div style={{ background: liveMode ? "linear-gradient(135deg, #065f46, #0f766e)" : "linear-gradient(135deg, #16a34a, #0d9488)", color: "#fff" }}>
+          <div style={{ padding: "11px 14px 8px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+              <I n="agriAi" size={20} color="#fff" />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ whiteSpace: "nowrap" }}>AgriSync AI</span>
+                  {liveMode && (
+                    <span style={{ fontSize: 10, fontWeight: 800, background: "#ef4444", padding: "2px 6px", borderRadius: 999, letterSpacing: 0.4 }}>
+                      LIVE · {formatCallTime(callSeconds)}
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: 11, opacity: 0.88, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  {(liveMode ? T.liveSub : T.subtitle)} · {activeLangMeta.nativeName}
+                </div>
               </div>
             </div>
+            <div style={{ display: "flex", gap: 5, alignItems: "center", flexShrink: 0 }}>
+              <button
+                onClick={() => (liveMode ? endLiveCall() : startLiveCall())}
+                title={liveMode ? T.chatBtn : T.liveBtn}
+                style={{
+                  background: liveMode ? "#fef2f2" : "rgba(255,255,255,0.24)",
+                  color: liveMode ? "#b91c1c" : "#fff",
+                  border: "none",
+                  borderRadius: 6,
+                  padding: "4px 8px",
+                  fontSize: 11,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                <I n="phone" size={12} color={liveMode ? "#b91c1c" : "#fff"} />
+                {liveMode ? T.chatBtn : T.liveBtn}
+              </button>
+              {!liveMode && (
+                <>
+                  <button onClick={() => { setVoiceSpeak((s) => !s); stopSpeech(); }} title={voiceSpeak ? T.muted : T.voiceOn} style={{ background: voiceSpeak ? "rgba(255,255,255,0.24)" : "rgba(0,0,0,0.22)", border: "none", color: "#fff", borderRadius: 6, padding: "4px 7px", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+                    {voiceSpeak ? T.voiceOn : T.muted}
+                  </button>
+                  <button onClick={clearChat} style={{ background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 6, padding: "4px 7px", fontSize: 11, cursor: "pointer" }}>{T.clear}</button>
+                </>
+              )}
+              <button onClick={() => { if (liveMode) endLiveCall(); else stopSpeech(); setOpen(false); }} style={{ background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 6, padding: "4px 8px", fontSize: 13, cursor: "pointer" }}>✕</button>
+            </div>
           </div>
-          <div style={{ display: "flex", gap: 5, alignItems: "center", flexShrink: 0 }}>
-            <button
-              onClick={() => (liveMode ? endLiveCall() : startLiveCall())}
-              title={liveMode ? "Switch back to text chat" : "Start live 1-on-1 voice conversation"}
+
+          {/* 10-Language Quick Selector Bar (Chat & Voice) */}
+          <div style={{ padding: "5px 12px 8px", background: "rgba(0,0,0,0.14)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+            <div style={{ display: "flex", gap: 4, overflowX: "auto", scrollbarWidth: "none", alignItems: "center" }}>
+              {AI_LANGS.slice(0, 5).map((l) => (
+                <button
+                  key={l.code}
+                  onClick={() => switchAiLang(l.code)}
+                  style={{
+                    border: "none",
+                    borderRadius: 999,
+                    padding: "2px 8px",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    background: aiLang === l.code ? "#fff" : "rgba(255,255,255,0.18)",
+                    color: aiLang === l.code ? "#0f766e" : "#fff",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {l.nativeName}
+                </button>
+              ))}
+            </div>
+            <select
+              aria-label="AI assistant language"
+              value={aiLang}
+              onChange={(e) => switchAiLang(e.target.value)}
               style={{
-                background: liveMode ? "#fef2f2" : "rgba(255,255,255,0.24)",
-                color: liveMode ? "#b91c1c" : "#fff",
-                border: "none",
+                border: "1px solid rgba(255,255,255,0.35)",
                 borderRadius: 6,
-                padding: "4px 8px",
+                background: "rgba(0,0,0,0.22)",
+                color: "#fff",
                 fontSize: 11,
-                fontWeight: 800,
+                fontWeight: 700,
+                padding: "2px 6px",
                 cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 4,
+                flexShrink: 0,
               }}
             >
-              <I n="phone" size={12} color={liveMode ? "#b91c1c" : "#fff"} />
-              {liveMode ? "Chat" : "Live 1-on-1"}
-            </button>
-            {!liveMode && (
-              <>
-                <button onClick={() => { setVoiceSpeak((s) => !s); stopSpeech(); }} title={voiceSpeak ? "Mute voice reply" : "Enable voice reply"} style={{ background: voiceSpeak ? "rgba(255,255,255,0.24)" : "rgba(0,0,0,0.22)", border: "none", color: "#fff", borderRadius: 6, padding: "4px 7px", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
-                  {voiceSpeak ? "Voice On" : "Muted"}
-                </button>
-                <button onClick={clearChat} style={{ background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 6, padding: "4px 7px", fontSize: 11, cursor: "pointer" }}>Clear</button>
-              </>
-            )}
-            <button onClick={() => { if (liveMode) endLiveCall(); else stopSpeech(); setOpen(false); }} style={{ background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 6, padding: "4px 8px", fontSize: 13, cursor: "pointer" }}>✕</button>
+              {AI_LANGS.map((l) => (
+                <option key={l.code} value={l.code} style={{ color: "#111", background: "#fff" }}>
+                  {l.nativeName} ({l.short})
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
         {/* Live 1-on-1 Voice Conversation Panel */}
         {liveMode ? (
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "14px", background: th.sa || "#f8fafc", overflow: "hidden" }}>
-            {/* Status Pill */}
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "12px 14px", background: th.sa || "#f8fafc", overflow: "hidden" }}>
             <div style={{ display: "flex", justifyContent: "center" }}>
               <div style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "5px 12px", borderRadius: 999, background: statusMeta.bg, color: th.tx || "#0f172a", fontSize: 12, fontWeight: 700 }}>
                 <span style={{ width: 8, height: 8, borderRadius: "50%", background: statusMeta.dot }} />
@@ -507,18 +584,17 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
               </div>
             </div>
 
-            {/* Center Animated Voice Orb */}
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", margin: "10px 0" }}>
-              <div style={{ position: "relative", width: 108, height: 108, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", margin: "8px 0" }}>
+              <div style={{ position: "relative", width: 102, height: 102, display: "flex", alignItems: "center", justifyContent: "center" }}>
                 {(liveState === "listening" || liveState === "speaking") && (
                   <div style={{ position: "absolute", inset: 0, borderRadius: "50%", border: `3px solid ${statusMeta.ring}`, animation: "asLivePulse 1.5s infinite ease-out" }} />
                 )}
                 <button
                   onClick={interruptAndSpeak}
-                  title="Tap to speak or interrupt"
+                  title={T.tapToSpeak}
                   style={{
-                    width: 88,
-                    height: 88,
+                    width: 84,
+                    height: 84,
                     borderRadius: "50%",
                     border: "none",
                     cursor: "pointer",
@@ -533,32 +609,31 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
                   }}
                 >
                   {liveState === "speaking" || liveState === "listening" ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: 4, height: 26 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 4, height: 24 }}>
                       {[0, 0.18, 0.35, 0.22].map((delay, idx) => (
                         <span key={idx} style={{ width: 4, borderRadius: 4, background: "#fff", height: 12, animation: `asVoiceWave 0.75s ${delay}s infinite ease-in-out` }} />
                       ))}
                     </div>
                   ) : (
-                    <I n="mic" size={26} color="#fff" />
+                    <I n="mic" size={24} color="#fff" />
                   )}
-                  <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.92 }}>
-                    {liveState === "speaking" ? "Interrupt" : liveState === "listening" ? "Listening" : "Speak"}
+                  <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.94 }}>
+                    {liveState === "speaking" ? T.interrupt : liveState === "listening" ? T.listeningPill : T.speak}
                   </span>
                 </button>
               </div>
               {liveError && (
-                <div style={{ marginTop: 8, fontSize: 11, color: "#dc2626", textAlign: "center", maxWidth: 320, lineHeight: 1.4 }}>
+                <div style={{ marginTop: 6, fontSize: 11, color: "#dc2626", textAlign: "center", maxWidth: 320, lineHeight: 1.4 }}>
                   {liveError}
                 </div>
               )}
             </div>
 
-            {/* Live Transcript + Assistant Turn Card */}
             <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, padding: "4px 2px" }}>
               {(interimText || lastHeard) && (
                 <div style={{ alignSelf: "flex-end", maxWidth: "88%", background: "#16a34a", color: "#fff", padding: "8px 12px", borderRadius: 12, fontSize: 12.5, lineHeight: 1.45 }}>
                   <div style={{ fontSize: 10, fontWeight: 700, opacity: 0.85, marginBottom: 2 }}>
-                    {interimText ? "You (speaking...)" : "You"}
+                    {interimText ? T.youSpeaking : T.you}
                   </div>
                   {interimText || lastHeard}
                 </div>
@@ -566,7 +641,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
 
               {liveReply && (
                 <div style={{ alignSelf: "flex-start", maxWidth: "92%", background: th.card || "#fff", border: `1px solid ${th.br || "#e2e8f0"}`, color: th.tx || "#0f172a", padding: "10px 12px", borderRadius: 12, fontSize: 13, lineHeight: 1.5 }}>
-                  <div style={{ fontSize: 10, fontWeight: 800, color: "#0f766e", marginBottom: 3 }}>AgriSync AI</div>
+                  <div style={{ fontSize: 10, fontWeight: 800, color: "#0f766e", marginBottom: 3 }}>AgriSync AI ({activeLangMeta.nativeName})</div>
                   <div>{renderFormattedText(liveReply.text)}</div>
                   {Array.isArray(liveReply.citations) && liveReply.citations.length > 0 && (
                     <div style={{ marginTop: 8, paddingTop: 6, borderTop: "1px solid rgba(0,0,0,0.08)", display: "flex", flexWrap: "wrap", gap: 5 }}>
@@ -581,56 +656,55 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
               )}
             </div>
 
-            {/* Live Call Controls + Quick Text Turn Fallback */}
             <div style={{ paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+              <div style={{ display: "flex", gap: 7, justifyContent: "center" }}>
                 <button
                   onClick={toggleLiveMute}
                   style={{
                     flex: 1,
-                    padding: "9px 10px",
+                    padding: "8px 6px",
                     borderRadius: 10,
                     border: `1px solid ${th.br || "#cbd5e1"}`,
                     background: micMuted ? "#fef2f2" : (th.card || "#fff"),
                     color: micMuted ? "#dc2626" : (th.tx || "#0f172a"),
-                    fontSize: 12,
+                    fontSize: 11.5,
                     fontWeight: 700,
                     cursor: "pointer",
                   }}
                 >
-                  {micMuted ? "Resume Mic" : "Mute Mic"}
+                  {micMuted ? T.resumeMic : T.muteMic}
                 </button>
                 <button
                   onClick={interruptAndSpeak}
                   style={{
                     flex: 1,
-                    padding: "9px 10px",
+                    padding: "8px 6px",
                     borderRadius: 10,
                     border: "none",
                     background: "#0f766e",
                     color: "#fff",
-                    fontSize: 12,
+                    fontSize: 11.5,
                     fontWeight: 700,
                     cursor: "pointer",
                   }}
                 >
-                  Tap to Speak
+                  {T.tapToSpeak}
                 </button>
                 <button
                   onClick={endLiveCall}
                   style={{
                     flex: 1,
-                    padding: "9px 10px",
+                    padding: "8px 6px",
                     borderRadius: 10,
                     border: "none",
                     background: "#dc2626",
                     color: "#fff",
-                    fontSize: 12,
+                    fontSize: 11.5,
                     fontWeight: 700,
                     cursor: "pointer",
                   }}
                 >
-                  End Call
+                  {T.endCall}
                 </button>
               </div>
               <div style={{ display: "flex", gap: 6 }}>
@@ -639,11 +713,11 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && sendQuery(input, { fromLiveVoice: true })}
-                  placeholder="Or type a message in this live call..."
+                  placeholder={T.liveInputPlaceholder}
                   style={{ flex: 1, minWidth: 0, padding: "7px 10px", borderRadius: 8, border: `1px solid ${th.br || "#cbd5e1"}`, fontSize: 12.5, background: th.card || "#fff", color: th.tx || "#111" }}
                 />
                 <button onClick={() => sendQuery(input, { fromLiveVoice: true })} disabled={loading || !input.trim()} style={{ background: "#16a34a", color: "#fff", border: "none", borderRadius: 8, padding: "7px 12px", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>
-                  Send
+                  {T.send}
                 </button>
               </div>
             </div>
@@ -653,10 +727,10 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
             {/* Standard Text + Voice Chat Messages */}
             <div style={{ flex: 1, overflowY: "auto", padding: "14px", display: "flex", flexDirection: "column", gap: 10 }}>
               {messages.length === 0 && (
-                <div style={{ textAlign: "center", color: th.mt || "#666", marginTop: 18, fontSize: 13 }}>
-                  <div style={{ marginBottom: 10 }}>Ask, speak, or tap <strong>Live 1-on-1</strong> for a continuous hands-free voice call.</div>
+                <div style={{ textAlign: "center", color: th.mt || "#666", marginTop: 14, fontSize: 13 }}>
+                  <div style={{ marginBottom: 10 }}>{T.emptyHint}</div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginBottom: 12 }}>
-                    {["rice leaf blast management", "wheat stripe rust", "PM-KISAN scheme"].map((q) => (
+                    {T.samples.map((q) => (
                       <button key={q} onClick={() => sendQuery(q)} style={{ padding: "5px 10px", borderRadius: 16, border: `1px solid ${th.br || "#cbd5e1"}`, background: th.al || "#f0fdf4", color: th.ac || "#16a34a", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
                         {q}
                       </button>
@@ -664,7 +738,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
                   </div>
                   <button onClick={startLiveCall} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 16px", borderRadius: 999, border: "none", background: "linear-gradient(135deg, #16a34a, #0f766e)", color: "#fff", fontSize: 12.5, fontWeight: 700, cursor: "pointer", boxShadow: "0 3px 12px rgba(22,163,74,0.28)" }}>
                     <I n="phone" size={14} color="#fff" />
-                    Start Live 1-on-1 Conversation
+                    {T.startLive}
                   </button>
                 </div>
               )}
@@ -684,19 +758,19 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
                   </div>
                 </div>
               ))}
-              {loading && <div style={{ fontSize: 12, color: th.mt || "#666" }}>Checking verified AgriSync sources...</div>}
+              {loading && <div style={{ fontSize: 12, color: th.mt || "#666" }}>{T.checking}</div>}
               <div ref={msgEndRef} />
             </div>
 
             <div style={{ borderTop: `1px solid ${th.br || "#e2e8f0"}`, padding: "10px 12px", display: "flex", gap: 6, alignItems: "center" }}>
               {speechSupported && (
-                <button onClick={toggleMic} title={listening ? "Stop listening" : "Speak question"} style={{ background: listening ? "#dc2626" : (th.al || "#f0fdf4"), color: listening ? "#fff" : (th.ac || "#16a34a"), border: `1px solid ${th.br || "#cbd5e1"}`, borderRadius: 8, padding: "8px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer", flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <button onClick={toggleMic} title={listening ? T.stop : T.mic} style={{ background: listening ? "#dc2626" : (th.al || "#f0fdf4"), color: listening ? "#fff" : (th.ac || "#16a34a"), border: `1px solid ${th.br || "#cbd5e1"}`, borderRadius: 8, padding: "8px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer", flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4 }}>
                   <I n="mic" size={14} color={listening ? "#fff" : (th.ac || "#16a34a")} />
-                  {listening ? "Stop" : "Mic"}
+                  {listening ? T.stop : T.mic}
                 </button>
               )}
-              <input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendQuery(input)} placeholder={listening ? "Listening..." : "Ask or tap Mic..."} style={{ flex: 1, minWidth: 0, padding: "8px 10px", borderRadius: 8, border: `1px solid ${th.br || "#cbd5e1"}`, fontSize: 13, background: th.sa || "#fff", color: th.tx || "#111" }} />
-              <button onClick={() => sendQuery(input)} disabled={loading || !input.trim()} style={{ background: "#16a34a", color: "#fff", border: "none", borderRadius: 8, padding: "8px 14px", fontWeight: 700, fontSize: 13, cursor: "pointer", flexShrink: 0 }}>Send</button>
+              <input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendQuery(input)} placeholder={listening ? T.listening : T.inputPlaceholder} style={{ flex: 1, minWidth: 0, padding: "8px 10px", borderRadius: 8, border: `1px solid ${th.br || "#cbd5e1"}`, fontSize: 13, background: th.sa || "#fff", color: th.tx || "#111" }} />
+              <button onClick={() => sendQuery(input)} disabled={loading || !input.trim()} style={{ background: "#16a34a", color: "#fff", border: "none", borderRadius: 8, padding: "8px 14px", fontWeight: 700, fontSize: 13, cursor: "pointer", flexShrink: 0 }}>{T.send}</button>
             </div>
           </>
         )}

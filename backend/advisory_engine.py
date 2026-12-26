@@ -316,8 +316,67 @@ def search_verified_disease_symptoms(crop: str = "", query: str = "") -> Dict[st
     }
 
 
+INDIC_TOKEN_RE = re.compile(r"[0-9a-zA-Z\u0900-\u0D7F\-]+")
+
+LANGUAGE_LABELS = {
+    "en": "English",
+    "hi": "Hindi (हिन्दी, Devanagari script)",
+    "te": "Telugu (తెలుగు script)",
+    "mr": "Marathi (मराठी, Devanagari script)",
+    "ta": "Tamil (தமிழ் script)",
+    "kn": "Kannada (ಕನ್ನಡ script)",
+    "bn": "Bengali (বাংলা script)",
+    "gu": "Gujarati (ગુજરાતી script)",
+    "pa": "Punjabi (ਪੰਜਾਬੀ, Gurmukhi script)",
+    "ml": "Malayalam (മലയാളം script)",
+}
+
+REGIONAL_CROP_GLOSSARY = {
+    # Marathi (Devanagari not in Hindi glossary or overlapping)
+    "भात": "rice", "करपा": "blast", "व्यवस्थापन": "management", "गहू": "wheat", "कापूस": "cotton",
+    # Telugu
+    "వరి": "rice", "ఆకు": "leaf", "మచ్చ": "blast", "నివారణ": "management", "తెగులు": "disease", "గోధుమ": "wheat", "పత్తి": "cotton",
+    # Tamil
+    "நெல்": "rice", "குலை": "blast", "நோய்": "disease", "மேலாண்மை": "management", "கோதுமை": "wheat", "பருத்தி": "cotton",
+    # Kannada
+    "ಭತ್ತದ": "rice", "ಭತ್ತ": "rice", "ಬೆಂಕಿ": "blast", "ರೋಗ": "disease", "ನಿಯಂತ್ರಣ": "control", "ಗೋಧಿ": "wheat", "ಹತ್ತಿ": "cotton",
+    # Bengali
+    "ধানের": "rice", "ধান": "rice", "ব্লাস্ট": "blast", "রোগ": "disease", "দমন": "control", "গম": "wheat", "তুলা": "cotton",
+    # Gujarati
+    "ડાંગરનો": "rice", "ડાંગર": "rice", "કરમો": "blast", "નિયંત્રણ": "control", "ઘઉં": "wheat", "કપાસ": "cotton",
+    # Punjabi
+    "ਕਣਕ": "wheat", "ਪੀਲੀ": "stripe", "ਕੁੰਗੀ": "rust", "ਪ੍ਰਬੰਧਨ": "management", "ਝੋਨਾ": "rice", "ਨਰਮਾ": "cotton",
+    # Malayalam
+    "നെൽ": "rice", "നെല്ല്": "rice", "ഇലപ്പുള്ളി": "leaf", "നിയന്ത്രണം": "control", "ഗോതമ്പ്": "wheat", "പരുത്തി": "cotton",
+}
+
+GREETING_WORDS = {
+    "hi", "hello", "hey", "namaste", "namaskar", "hlo",
+    "नमस्ते", "नमस्कार", "నమస్కారం", "వணక్కం", "வணக்கம்", "ನಮಸ್ಕಾರ", "নমস্কার", "નમસ્તે", "ਸਤ", "स्री", "നമസ്കാരം",
+}
+
+WEATHER_WORDS = {
+    "weather", "rain", "temperature", "humidity", "wind", "climate",
+    "मौसम", "बारिश", "तापमान", "వాతావరణం", "వర్షం", "हवामान", "पाऊस",
+    "வானிலை", "மழை", "ಹವಾಮಾನ", "ಮಳೆ", "আবহাওয়া", "বৃষ্টি",
+    "હવામાન", "વરસાદ", "ਮੌਸਮ", "ਮੀਂਹ", "കാലാവസ്ഥ", "മഴ",
+}
+
+GREETING_RESPONSES = {
+    "hi": "नमस्ते! मैं आपका AgriSync AI सहायक हूँ। आप मुझसे {loc} के लाइव मौसम, धान/गेहूं/कपास के रोग प्रबंधन, सरकारी योजनाओं (पीएम-किसान, पीएमएफबीवाई, केसीसी) या किसी भी सवाल के बारे में पूछ सकते हैं।",
+    "te": "నమస్కారం! నేను మీ AgriSync AI సహాయకుడిని. {loc} లైవ్ వాతావరణం, వరి/గోధుమ/పత్తి పంట సమస్యలు, ప్రభుత్వ పథకాలు (పీఎం-కిసాన్, పీఎంఎఫ్‌బీవై) లేదా మరేదైనా అడగండి.",
+    "mr": "नमस्कार! मी तुमचा AgriSync AI सहायक आहे. {loc} चे थेट हवामान, भात/गहू/कापूस रोग व्यवस्थापन, सरकारी योजना (पीएम-किसान, पीक विमा) किंवा इतर कोणताही प्रश्न विचारा.",
+    "ta": "வணக்கம்! நான் உங்கள் AgriSync AI உதவியாளர். {loc} நேரடி வானிலை, நெல்/கோதுமை/பருத்தி பயிர் மேலாண்மை, அரசு திட்டங்கள் (பிஎம் கிசான்) அல்லது எதுவும் கேளுங்கள்.",
+    "kn": "ನಮಸ್ಕಾರ! ನಾನು ನಿಮ್ಮ AgriSync AI ಸಹಾಯಕ. {loc} ಲೈವ್ ಹವಾಮಾನ, ಭತ್ತ/ಗೋಧಿ/ಹತ್ತಿ ಬೆಳೆ ಮಾಹಿತಿ, ಸರ್ಕಾರಿ ಯೋಜನೆಗಳು ಅಥವಾ ಯಾವುದೇ ಪ್ರಶ್ನೆ ಕೇಳಿ.",
+    "bn": "নমস্কার! আমি আপনার AgriSync AI সহায়ক। {loc} এর লাইভ আবহাওয়া, ধান/গম/তুলার রোগ দমন, সরকারি প্রকল্প বা যেকোনো প্রশ্ন জিজ্ঞাসা করুন।",
+    "gu": "નમસ્તે! હું તમારો AgriSync AI સહાયક છું. {loc} નું લાઇવ હવામાન, ડાંગર/ઘઉં/કપાસની માહિતી, સરકારી યોજનાઓ અથવા કોઈપણ સવાલ પૂછો.",
+    "pa": "ਸਤ ਸ੍ਰੀ ਅਕਾਲ! ਮੈਂ ਤੁਹਾਡਾ AgriSync AI ਸਹਾਇਕ ਹਾਂ। {loc} ਦਾ ਤਾਜ਼ਾ ਮੌਸਮ, ਕਣਕ/ਝੋਨਾ/ਨਰਮੇ ਦੀ ਸਲਾਹ, ਸਰਕਾਰੀ ਸਕੀਮਾਂ ਜਾਂ ਕੋਈ ਵੀ ਸਵਾਲ ਪੁੱਛੋ।",
+    "ml": "നമസ്കാരം! ഞാൻ നിങ്ങളുടെ AgriSync AI സഹായിയാണ്. {loc} തത്സമയ കാലാവസ്ഥ, നെല്ല്/ഗോതമ്പ്/പരുത്തി കൃഷി വിവരങ്ങൾ, സർക്കാർ പദ്ധതികൾ എന്നിവയെക്കുറിച്ച് ചോദിക്കൂ.",
+}
+
+
 def tokenize_bilingual_query(question: str, glossary: Optional[Dict[str, str]] = None) -> Tuple[List[str], List[str], bool]:
-    raw_tokens = re.findall(r"[0-9a-zA-Z\u0900-\u097F\-]+", (question or "").lower())
+    raw_tokens = INDIC_TOKEN_RE.findall((question or "").lower())
     gloss = glossary if glossary is not None else load_hindi_glossary()
     mapped: List[str] = []
     unmapped_hi: List[str] = []
@@ -329,15 +388,22 @@ def tokenize_bilingual_query(question: str, glossary: Optional[Dict[str, str]] =
         if tok in UNSUPPORTED_CROPS:
             has_unsupported_crop = True
             continue
-        if any("\u0900" <= ch <= "\u097F" for ch in tok):
+        if tok in REGIONAL_CROP_GLOSSARY and not any("\u0900" <= ch <= "\u097F" for ch in tok):
+            mapped.append(REGIONAL_CROP_GLOSSARY[tok])
+        elif any("\u0900" <= ch <= "\u097F" for ch in tok):
             if tok in gloss:
                 en = gloss[tok]
                 if en in UNSUPPORTED_CROPS:
                     has_unsupported_crop = True
                 else:
                     mapped.append(en)
+            elif glossary is None and tok in REGIONAL_CROP_GLOSSARY:
+                mapped.append(REGIONAL_CROP_GLOSSARY[tok])
             else:
                 unmapped_hi.append(tok)
+        elif any("\u0980" <= ch <= "\u0D7F" for ch in tok):
+            # Other Indian scripts only map via curated glossary above
+            continue
         elif len(tok) >= 4:
             mapped.append(tok)
 
@@ -508,26 +574,31 @@ def ask_rag_agronomist(
     history: Optional[List[Dict[str, Any]]] = None,
     voice_mode: bool = False,
 ) -> Dict[str, Any]:
+    lang_code = (language or "en").strip().lower()[:5]
+    target_lang_name = LANGUAGE_LABELS.get(lang_code, f"language code '{lang_code}'")
     q_trim = (question or "").strip()
-    raw_low = set(re.findall(r"[0-9a-zA-Z\u0900-\u097F\-]+", q_trim.lower()))
+    raw_low = set(INDIC_TOKEN_RE.findall(q_trim.lower()))
     history_ctx = _format_history(history)
     voice_style = (
         "This is a LIVE 1-on-1 voice call. Reply in 2-3 short, natural spoken sentences in plain text with NO markdown, asterisks, bullet symbols, or URLs. "
         if voice_mode else ""
     )
 
-    # 1. Friendly greeting handler
-    greetings = {"hi", "hello", "hey", "namaste", "नमस्ते", "hlo"}
-    if raw_low and raw_low.issubset(greetings):
-        loc_note = f" for {farm.get('loc')}" if farm.get("loc") else ""
-        answer = (
-            f"Namaste! I'm your AgriSync AI Assistant. How can I help{loc_note} today? You can ask about weather, crops, pests, schemes, or anything else."
-            if voice_mode else
-            f"Namaste! I'm your AgriSync AI Assistant. Ask me anything about:\n"
-            f"• Live weather{loc_note} (e.g. 'weather today')\n"
-            f"• Crop pests & diseases (DPPQS Rice, Cotton, Wheat guides)\n"
-            f"• Indian farmer schemes (PM-KISAN, PMFBY, KCC) or general questions"
-        )
+    # 1. Friendly greeting handler across supported Indian languages
+    if raw_low and raw_low.issubset(GREETING_WORDS):
+        loc_val = str((farm or {}).get("loc") or "").strip()
+        if lang_code in GREETING_RESPONSES:
+            answer = GREETING_RESPONSES[lang_code].format(loc=loc_val or "आपके क्षेत्र")
+        else:
+            loc_note = f" for {loc_val}" if loc_val else ""
+            answer = (
+                f"Namaste! I'm your AgriSync AI Assistant. How can I help{loc_note} today? You can ask about weather, crops, pests, schemes, or anything else."
+                if voice_mode else
+                f"Namaste! I'm your AgriSync AI Assistant. Ask me anything about:\n"
+                f"• Live weather{loc_note} (e.g. 'weather today')\n"
+                f"• Crop pests & diseases (DPPQS Rice, Cotton, Wheat guides)\n"
+                f"• Indian farmer schemes (PM-KISAN, PMFBY, KCC) or general questions"
+            )
         return {
             "available": True,
             "evidence_only": False,
@@ -537,9 +608,8 @@ def ask_rag_agronomist(
             "retrieved_at": _now_iso(),
         }
 
-    # 2. Live weather routing (real Open-Meteo data)
-    weather_tokens = {"weather", "rain", "temperature", "humidity", "wind", "climate", "मौसम", "बारिश"}
-    if raw_low & weather_tokens:
+    # 2. Live weather routing (real Open-Meteo data across Indian languages)
+    if raw_low & WEATHER_WORDS:
         try:
             from backend.live_data import fetch_live_weather
         except ImportError:
@@ -549,6 +619,21 @@ def ask_rag_agronomist(
             w = fetch_live_weather(loc, state=str((farm or {}).get("state") or ""))
             if w.get("available"):
                 rain_tip = "Consider delaying spraying if rain is likely." if w.get("r", 0) > 40 else "Good dry conditions for routine field work."
+                weather_en = (
+                    f"Live Weather in {w['loc']}, {w['state']}: {w['t']}°C ({w['c']}).\n"
+                    f"Humidity: {w['h']}% · Wind: {w['w']} km/h · Rain chance: {w['r']}%.\n"
+                    f"{rain_tip}"
+                )
+                weather_answer = weather_en
+                if lang_code != "en" and _load_gemini_key():
+                    w_prompt = (
+                        f"Translate and present ONLY these exact verified live weather measurements naturally in {target_lang_name}. "
+                        f"{voice_style}Do NOT alter any number, city name, or forecast condition.\n\n"
+                        f"WEATHER FACTS:\n{weather_en}\n\nUSER QUESTION: {q_trim}"
+                    )
+                    gem_w = _call_gemini(w_prompt)
+                    if gem_w:
+                        weather_answer = gem_w[0]
                 return {
                     "available": True,
                     "model": "live-open-meteo",
@@ -557,11 +642,7 @@ def ask_rag_agronomist(
                         "page_number": 1,
                         "source_url": "https://mausam.imd.gov.in/",
                     }],
-                    "answer": (
-                        f"Live Weather in {w['loc']}, {w['state']}: {w['t']}°C ({w['c']}).\n"
-                        f"Humidity: {w['h']}% · Wind: {w['w']} km/h · Rain chance: {w['r']}%.\n"
-                        f"{rain_tip}"
-                    ),
+                    "answer": weather_answer,
                     "retrieved_at": w["retrieved_at"],
                 }
 
@@ -571,7 +652,7 @@ def ask_rag_agronomist(
         bullets = "\n".join(f"• (Page {c['page_number']}) {_clean_pdf_passage(c['excerpt'])}" for c in citations[:2])
         if _load_gemini_key():
             prompt = (
-                f"You are AgriSync's friendly agricultural assistant. Respond simply and clearly in language code '{language}'. "
+                f"You are AgriSync's friendly agricultural assistant. Respond naturally and clearly in {target_lang_name}. "
                 f"{voice_style}"
                 "Summarize ONLY the verified DPPQS official passages below clearly for a farmer. Do NOT invent chemical dosages not in the passages.\n\n"
                 f"PASSAGES:\n{json.dumps(citations[:2], indent=2)}{history_ctx}\n\nQUESTION: {q_trim}"
@@ -589,7 +670,7 @@ def ask_rag_agronomist(
                 }
         limitation = (
             "Note: Verified Hindi translation is not available yet — showing the verified English DPPQS guide text below:\n\n"
-            if language and language != "en" else ""
+            if lang_code and lang_code != "en" else ""
         )
         return {
             "available": True,
@@ -617,7 +698,7 @@ def ask_rag_agronomist(
             "retrieved_at": _now_iso(),
         }
 
-    # 5. Live Wikimedia reference lookup + Gemini clean response for Indian schemes, agriculture & general questions
+    # 5. Live Wikimedia reference lookup + Gemini clean response in the user's chosen language
     web_cites: List[Dict[str, Any]] = []
     web_ctx = ""
     try:
@@ -636,7 +717,7 @@ def ask_rag_agronomist(
         web_ctx = f"\nVERIFIED WEB SUMMARY ({web_ref['source_url']}):\n{web_ref['summary']}"
 
     prompt = (
-        f"You are AgriSync, a helpful, concise Indian assistant. Respond clearly in language code '{language}' in 2-4 simple sentences. "
+        f"You are AgriSync, a helpful, concise Indian assistant. Respond naturally and clearly in {target_lang_name} in 2-4 simple sentences. "
         f"{voice_style}"
         "Do NOT invent unverified chemical pesticide dosages. For Indian government schemes, note to verify current rules at official govt portals."
         f"{web_ctx}{history_ctx}\n\nUSER QUESTION: {q_trim}"
