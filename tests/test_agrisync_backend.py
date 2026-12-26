@@ -151,3 +151,8 @@ def test_crop_ml_engine_profit_scales_with_acres():
 def test_crop_ml_engine_yield_and_msp_positive():
     recs = CROP_ML_ENGINE.recommend(soil="Red", season="Kharif", top_k=3)
     assert all(r["predicted_yield_q_ha"] > 0 and r["msp_inr_q"] > 0 for r in recs)
+
+def test_mandi_forecaster_returns_valid_outlook():
+    res = MANDI_FORECASTER.forecast(modal_price=2350, msp=2300, arrivals_tonnes=1200, trend_7d=2.5)
+    assert res["outlook"] in {"Bullish", "Stable", "Soft"}
+    assert res["projected_modal_inr"] > 0
