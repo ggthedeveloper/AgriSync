@@ -55,7 +55,7 @@ export const WEATHER = {
 };
 
 export const AP_REG  = ["Guntur","Vijayawada","Warangal","Hyderabad","Nalgonda","Kurnool","Tirupati","Vizag","Rajahmundry","Nellore","Ongole","Karimnagar","Nizamabad","Khammam"];
-export const OT_REG  = ["Mumbai","Delhi","Pune","Chennai","Bengaluru","Kolkata","Jaipur","Lucknow","Patna","Bhopal","Nagpur","Surat","Ahmedabad"];
+export const OT_REG  = ["Mumbai","Delhi","Pune","Chennai","Bengaluru","Kolkata","Jaipur","Kota","Lucknow","Meerut","Patna","Bhopal","Indore","Nagpur","Surat","Rajkot","Ludhiana","Karnal","Hisar","Shimla","Srinagar","Leh","Dehradun","Ranchi","Raipur","Bhubaneswar","Guwahati","Jorhat","Itanagar","Imphal","Shillong","Aizawl","Kohima","Agartala","Gangtok","Panaji","Kochi","Idukki","Coorg","Erode","Puducherry","Chandigarh","Port Blair","Silvassa","Kavaratti"];
 export const MANDIS  = [
   { m:"Guntur",     p:2240, co:7150, g:5800, d:12,  tr:216  },
   { m:"Vijayawada", p:2190, co:7080, g:5650, d:45,  tr:810  },
