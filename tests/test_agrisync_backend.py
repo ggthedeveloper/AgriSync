@@ -44,3 +44,9 @@ def test_mandi_prices_csv_exists_and_nonempty():
     assert csv_file.is_file()
     lines = csv_file.read_text(encoding="utf-8").splitlines()
     assert len(lines) >= 10
+
+def test_crop_diseases_json_valid():
+    import json
+    items = json.loads((DATA_DIR / "india_crop_diseases.json").read_text(encoding="utf-8"))
+    assert len(items) >= 6
+    assert all("disease" in x and "treatment" in x for x in items)
