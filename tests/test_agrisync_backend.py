@@ -147,3 +147,7 @@ def test_crop_ml_engine_profit_scales_with_acres():
     r1 = CROP_ML_ENGINE.recommend(acres=1.0, top_k=1)[0]
     r5 = CROP_ML_ENGINE.recommend(acres=5.0, top_k=1)[0]
     assert r5["est_total_inr"] > r1["est_total_inr"]
+
+def test_crop_ml_engine_yield_and_msp_positive():
+    recs = CROP_ML_ENGINE.recommend(soil="Red", season="Kharif", top_k=3)
+    assert all(r["predicted_yield_q_ha"] > 0 and r["msp_inr_q"] > 0 for r in recs)
