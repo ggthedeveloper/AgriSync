@@ -1,0 +1,27 @@
+state,district,soil,season,n,p,k,temp,humidity,ph,rainfall,crop,yield_q_ha,msp_inr
+Andhra Pradesh,Guntur,Black,Kharif,95,48,45,30.5,78,7.1,920,Paddy,46.5,2300
+Andhra Pradesh,Guntur,Black,Kharif,115,55,50,31.0,68,7.4,780,Cotton,24.0,7121
+Andhra Pradesh,Guntur,Black,Rabi,40,58,42,27.0,58,7.2,180,Chilli,32.0,16500
+Andhra Pradesh,Kurnool,Red,Kharif,32,45,38,31.5,62,6.6,640,Groundnut,21.5,6783
+Andhra Pradesh,Krishna,Alluvial,Kharif,102,52,48,29.8,82,6.8,1080,Paddy,51.0,2300
+Punjab,Ludhiana,Alluvial,Rabi,120,60,40,18.5,62,7.3,160,Wheat,52.0,2425
+Punjab,Ludhiana,Alluvial,Kharif,110,50,45,32.0,76,7.2,720,Paddy,64.0,2300
+Punjab,Karnal,Alluvial,Rabi,118,58,42,17.8,64,7.4,140,Wheat,50.5,2425
+Maharashtra,Nagpur,Black,Kharif,108,54,48,30.2,70,7.5,890,Cotton,22.5,7121
+Maharashtra,Nashik,Black,Kharif,85,42,40,28.5,74,6.9,760,Maize,38.0,2225
+Maharashtra,Nashik,Black,Rabi,50,44,46,23.5,55,7.0,120,Gram,19.0,5650
+Madhya Pradesh,Indore,Black,Kharif,45,56,42,28.8,72,7.1,950,Soybean,18.5,4892
+Madhya Pradesh,Indore,Black,Rabi,105,52,38,20.0,56,7.2,110,Wheat,44.0,2425
+Rajasthan,Kota,Alluvial,Rabi,65,40,35,19.5,50,7.6,95,Mustard,18.0,5950
+Rajasthan,Jodhpur,Sandy,Kharif,48,28,30,34.0,45,7.8,380,Bajra,16.5,2625
+Telangana,Warangal,Red,Kharif,100,50,46,31.2,74,6.7,910,Paddy,45.0,2300
+Telangana,Warangal,Black,Kharif,112,52,50,31.8,69,7.3,820,Cotton,23.5,7121
+Karnataka,Davanagere,Red,Kharif,88,45,42,27.5,75,6.5,760,Maize,41.0,2225
+Karnataka,Davanagere,Red,Kharif,35,44,36,28.0,70,6.4,690,Groundnut,20.0,6783
+Uttar Pradesh,Varanasi,Alluvial,Rabi,112,56,40,19.2,65,7.1,130,Wheat,43.5,2425
+Uttar Pradesh,Meerut,Alluvial,Kharif,135,62,65,29.5,78,7.2,980,Sugarcane,780.0,340
+Gujarat,Rajkot,Black,Kharif,34,48,40,31.0,66,7.3,620,Groundnut,23.0,6783
+Gujarat,Rajkot,Black,Kharif,115,54,48,32.0,64,7.6,710,Cotton,25.0,7121
+Bihar,Patna,Alluvial,Kharif,96,46,44,30.0,80,6.9,1120,Paddy,42.0,2300
+Tamil Nadu,Thanjavur,Alluvial,Kharif,98,48,46,30.8,79,6.8,1040,Paddy,49.0,2300
+Tamil Nadu,Erode,Red,Kharif,70,45,55,29.5,72,6.7,810,Turmeric,58.0,13200
