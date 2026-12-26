@@ -50,3 +50,9 @@ def test_crop_diseases_json_valid():
     items = json.loads((DATA_DIR / "india_crop_diseases.json").read_text(encoding="utf-8"))
     assert len(items) >= 6
     assert all("disease" in x and "treatment" in x for x in items)
+
+def test_govt_schemes_json_valid():
+    import json
+    items = json.loads((DATA_DIR / "india_govt_schemes.json").read_text(encoding="utf-8"))
+    assert len(items) >= 5
+    assert any(x["id"] == "pm_kisan" for x in items)
