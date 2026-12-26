@@ -92,6 +92,9 @@ def init_db(db_path: Optional[Path] = None) -> None:
         for col in ("publication_date", "effective_year", "geographical_coverage"):
             if col not in cols:
                 cur.execute(f"ALTER TABLE govt_schemes ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+        chat_cols = {r["name"] for r in cur.execute("PRAGMA table_info(chat_logs)").fetchall()}
+        if "user_id" not in chat_cols:
+            cur.execute("ALTER TABLE chat_logs ADD COLUMN user_id INTEGER")
         conn.commit()
         seed_schemes(conn)
     finally:
