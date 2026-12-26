@@ -132,3 +132,8 @@ def test_decode_base64_image_handles_data_url():
     raw = _make_png_bytes((40, 120, 40))
     data_url = "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
     assert decode_base64_image(data_url) == raw
+
+def test_crop_ml_engine_returns_top_k_recommendations():
+    recs = CROP_ML_ENGINE.recommend(soil="Black", season="Kharif", acres=10.0, top_k=5)
+    assert len(recs) == 5
+    assert recs[0]["suitability_pct"] >= recs[-1]["suitability_pct"]
