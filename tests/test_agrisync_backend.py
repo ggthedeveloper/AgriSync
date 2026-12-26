@@ -137,3 +137,8 @@ def test_crop_ml_engine_returns_top_k_recommendations():
     recs = CROP_ML_ENGINE.recommend(soil="Black", season="Kharif", acres=10.0, top_k=5)
     assert len(recs) == 5
     assert recs[0]["suitability_pct"] >= recs[-1]["suitability_pct"]
+
+def test_crop_ml_engine_rabi_wheat_alluvial():
+    recs = CROP_ML_ENGINE.recommend(soil="Alluvial", season="Rabi", temp=18.5, rainfall=150.0, top_k=5)
+    crops = [r["crop"] for r in recs]
+    assert "Wheat" in crops
