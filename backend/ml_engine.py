@@ -281,17 +281,9 @@ def ask_gemini_agronomist(farm: Dict[str, Any], question: str, mandi_context: Op
 
     prompt = (
         "You are AgriSync's Expert Indian Agronomist (ICAR/KVK aligned). "
-        "Answer the farmer's question in 4 concise, practical bullet points tailored to their Indian district, soil, season, and MSP/mandi data.
-
-"
-        f"FARM CONTEXT:
-{json.dumps(farm, indent=2)}
-
-"
-        f"SAMPLE MANDI MSP CONTEXT:
-{json.dumps((mandi_context or [])[:4], indent=2)}
-
-"
+        "Answer the farmer's question in 4 concise, practical bullet points tailored to their Indian district, soil, season, and MSP/mandi data.\n\n"
+        f"FARM CONTEXT:\n{json.dumps(farm, indent=2)}\n\n"
+        f"SAMPLE MANDI MSP CONTEXT:\n{json.dumps((mandi_context or [])[:4], indent=2)}\n\n"
         f"FARMER QUESTION: {question}"
     )
     body = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
