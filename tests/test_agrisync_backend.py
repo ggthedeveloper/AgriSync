@@ -225,3 +225,20 @@ def test_sqlite_restart_persistence(tmp_path):
     chats = conn.execute("SELECT * FROM chat_logs WHERE user_id = ?", (u["id"],)).fetchall()
     conn.close()
     assert len(chats) == 1
+
+
+def test_community_posts_and_health_logs_sqlite_persistence(tmp_path):
+    from backend.database import add_community_comment, add_health_log, create_community_post, like_community_post, list_community_posts, list_health_logs
+    db = tmp_path / "comm.db"
+    init_db(db)
+    assert list_community_posts(db_path=db) == []  # No pre-provided demo posts
+    post = create_community_post("Anil", "Karnal", "Wheat", "Irrigation completed", db_path=db)
+    assert like_community_post(post["id"], db_path=db) == 1
+    assert add_community_comment(post["id"], "Sunita", "Good timing", db_path=db) is True
+    posts = list_community_posts(db_path=db)
+    assert len(posts) == 1 and posts[0]["comments"][0]["a"] == "Sunita"
+
+    u = create_user_with_farm("Anil", "9444444444", hash_password("pass1234"), "en", {"name": "Plot 1", "district": "Karnal"}, db_path=db)
+    add_health_log(u["id"], "120/80", "98", "2026-12-26", "PHC checkup", db_path=db)
+    assert len(list_health_logs(u["id"], db_path=db)) == 1
+    assert list_health_logs(99999, db_path=db) == []  # User isolation

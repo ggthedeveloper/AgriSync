@@ -85,6 +85,37 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 model TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS community_posts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER,
+                author TEXT NOT NULL,
+                location TEXT NOT NULL DEFAULT '',
+                crop TEXT NOT NULL DEFAULT 'General',
+                text TEXT NOT NULL,
+                likes INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS community_comments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                post_id INTEGER NOT NULL,
+                author TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS health_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                bp TEXT NOT NULL DEFAULT '',
+                sugar TEXT NOT NULL DEFAULT '',
+                checkup_date TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
             """
         )
         conn.commit()
@@ -279,5 +310,83 @@ def delete_farm(farm_id: int, user_id: int, db_path: Optional[Path] = None) -> b
         cur = conn.execute("DELETE FROM farms WHERE id = ? AND user_id = ?", (farm_id, user_id))
         conn.commit()
         return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def list_community_posts(db_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    conn = get_connection(db_path)
+    try:
+        posts = [dict(r) for r in conn.execute("SELECT * FROM community_posts ORDER BY id DESC LIMIT 50").fetchall()]
+        for p in posts:
+            cmts = conn.execute(
+                "SELECT id, author AS a, text AS t, created_at FROM community_comments WHERE post_id = ? ORDER BY id ASC",
+                (p["id"],),
+            ).fetchall()
+            p["comments"] = [dict(c) for c in cmts]
+        return posts
+    finally:
+        conn.close()
+
+
+def create_community_post(author: str, location: str, crop: str, text: str, user_id: Optional[int] = None, db_path: Optional[Path] = None) -> Dict[str, Any]:
+    conn = get_connection(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO community_posts (user_id, author, location, crop, text) VALUES (?, ?, ?, ?, ?)",
+            (user_id, author, location, crop, text),
+        )
+        conn.commit()
+        row = dict(conn.execute("SELECT * FROM community_posts WHERE id = ?", (cur.lastrowid,)).fetchone())
+        row["comments"] = []
+        return row
+    finally:
+        conn.close()
+
+
+def add_community_comment(post_id: int, author: str, text: str, db_path: Optional[Path] = None) -> bool:
+    conn = get_connection(db_path)
+    try:
+        exists = conn.execute("SELECT 1 FROM community_posts WHERE id = ?", (post_id,)).fetchone()
+        if not exists:
+            return False
+        conn.execute("INSERT INTO community_comments (post_id, author, text) VALUES (?, ?, ?)", (post_id, author, text))
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def like_community_post(post_id: int, db_path: Optional[Path] = None) -> Optional[int]:
+    conn = get_connection(db_path)
+    try:
+        cur = conn.execute("UPDATE community_posts SET likes = likes + 1 WHERE id = ?", (post_id,))
+        conn.commit()
+        if cur.rowcount == 0:
+            return None
+        row = conn.execute("SELECT likes FROM community_posts WHERE id = ?", (post_id,)).fetchone()
+        return int(row["likes"])
+    finally:
+        conn.close()
+
+
+def list_health_logs(user_id: int, db_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    conn = get_connection(db_path)
+    try:
+        rows = conn.execute("SELECT * FROM health_logs WHERE user_id = ? ORDER BY id DESC LIMIT 30", (user_id,)).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def add_health_log(user_id: int, bp: str, sugar: str, checkup_date: str, notes: str = "", db_path: Optional[Path] = None) -> Dict[str, Any]:
+    conn = get_connection(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO health_logs (user_id, bp, sugar, checkup_date, notes) VALUES (?, ?, ?, ?, ?)",
+            (user_id, bp, sugar, checkup_date, notes),
+        )
+        conn.commit()
+        return dict(conn.execute("SELECT * FROM health_logs WHERE id = ?", (cur.lastrowid,)).fetchone())
     finally:
         conn.close()

@@ -1,7 +1,7 @@
 import Footer from "./components/Footer";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { TR, LANGS } from "./data/translations";
-import { PLANS, PORDER, PAGEPLANS, LCROPS, POSTS0, AP_REG, OT_REG } from "./data/constants";
+import { PLANS, PORDER, PAGEPLANS, AP_REG, OT_REG } from "./data/constants";
 import { S } from "./utils/storage";
 import { postJSON, getJSON, fileToDataUrl } from "./utils/api";
 import { TH } from "./utils/theme";
@@ -66,7 +66,7 @@ export default function App({ user, onLogout, initLang }) {
     return () => { active = false; };
   }, [farm.loc]);
   const WT    = liveWT || { available: false, live: false };
-  const crops = LCROPS[farm.loc]   || LCROPS.default;
+  const crops = [];
 
   const [dImg, setDImg] = useState(null);
   const [dBusy, setDBusy] = useState(false);
@@ -94,7 +94,7 @@ export default function App({ user, onLogout, initLang }) {
   const [fp, setFpS] = useState(() => S.get("fp", []));
   const setFp = v => { const n = typeof v === "function" ? v(fp) : v; setFpS(n); S.set("fp", n); };
 
-  const [posts, setPostsS] = useState(() => S.get("posts", POSTS0));
+  const [posts, setPostsS] = useState([]);
   const setPosts = v => { const n = typeof v === "function" ? v(posts) : v; setPostsS(n); S.set("posts", n); };
 
   const [cart, setCartS] = useState(() => S.get("cart", []));

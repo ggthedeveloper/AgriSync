@@ -37,6 +37,7 @@ export default function FertilizerCalc({ th, L, user }) {
 
   return (
     <div>
+      <div style={{fontSize:12,padding:"8px 10px",borderRadius:8,marginBottom:10,background:th.sa,border:`1px solid ${th.br}`,color:th.sub}}>General baseline planning calculator only. Always confirm fertilizer dosage with your official <a href="https://soilhealth.dac.gov.in/" target="_blank" rel="noopener noreferrer" style={{color:th.ac}}>Soil Health Card ↗</a> or district KVK.</div>
       <h2 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 14px", color: th.tx }}>Fertilizer Calculator</h2>
       <p style={{ fontSize: 14, color: th.sub, marginBottom: 16 }}>Calculate NPK requirements for your crops</p>
 

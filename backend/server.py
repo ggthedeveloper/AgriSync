@@ -24,7 +24,10 @@ try:
     )
     from backend.config import ALLOWED_ORIGINS, DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
     from backend.database import (
+        add_community_comment,
         add_farm,
+        add_health_log,
+        create_community_post,
         delete_farm,
         get_farm_by_id,
         cache_live_mandis,
@@ -33,6 +36,9 @@ try:
         get_user_by_id,
         get_user_by_phone,
         init_db,
+        like_community_post,
+        list_community_posts,
+        list_health_logs,
         save_chat_log,
     )
     from backend.live_data import _load_env_var, fetch_live_weather, fetch_official_agmarknet_mandis
@@ -58,7 +64,10 @@ except ImportError:
     )
     from config import ALLOWED_ORIGINS, DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
     from database import (
+        add_community_comment,
         add_farm,
+        add_health_log,
+        create_community_post,
         delete_farm,
         get_farm_by_id,
         cache_live_mandis,
@@ -67,6 +76,9 @@ except ImportError:
         get_user_by_id,
         get_user_by_phone,
         init_db,
+        like_community_post,
+        list_community_posts,
+        list_health_logs,
         save_chat_log,
     )
     from live_data import _load_env_var, fetch_live_weather, fetch_official_agmarknet_mandis
@@ -180,6 +192,18 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
             self._send_json({"status": "success", **fetch_live_weather(loc, state=st)})
             return
 
+        if path == "/api/community/posts":
+            self._send_json({"status": "success", "posts": list_community_posts()})
+            return
+
+        if path == "/api/health/logs":
+            uid = self._auth_user_id()
+            if not uid:
+                self._send_json({"status": "error", "message": "Unauthorized"}, status=401)
+                return
+            self._send_json({"status": "success", "logs": list_health_logs(uid)})
+            return
+
         if path == "/api/regions":
             self._send_json({"status": "success", "regions": list_verified_regions()})
             return
@@ -276,6 +300,64 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
             token = create_session_token(u["id"], phone)
             full_user = get_user_by_id(u["id"])
             self._send_json({"status": "success", "token": token, "user": full_user})
+            return
+
+        if parsed.path == "/api/community/posts":
+            text = str(body.get("text", "")).strip()
+            author = str(body.get("author", "Farmer")).strip()
+            if not text:
+                self._send_json({"status": "error", "message": "Post text is required."}, status=400)
+                return
+            post = create_community_post(
+                author=author,
+                location=str(body.get("location", "")).strip(),
+                crop=str(body.get("crop", "General")).strip(),
+                text=text,
+                user_id=self._auth_user_id(),
+            )
+            self._send_json({"status": "success", "post": post}, status=201)
+            return
+
+        if parsed.path.startswith("/api/community/posts/") and parsed.path.endswith("/comments"):
+            try:
+                pid = int(parsed.path.split("/")[4])
+            except Exception:
+                self._send_json({"status": "error", "message": "Invalid post id"}, status=400)
+                return
+            txt = str(body.get("text", "")).strip()
+            author = str(body.get("author", "Farmer")).strip()
+            if not txt or not add_community_comment(pid, author, txt):
+                self._send_json({"status": "error", "message": "Could not add comment"}, status=400)
+                return
+            self._send_json({"status": "success"}, status=201)
+            return
+
+        if parsed.path.startswith("/api/community/posts/") and parsed.path.endswith("/like"):
+            try:
+                pid = int(parsed.path.split("/")[4])
+            except Exception:
+                self._send_json({"status": "error", "message": "Invalid post id"}, status=400)
+                return
+            likes = like_community_post(pid)
+            if likes is None:
+                self._send_json({"status": "error", "message": "Post not found"}, status=404)
+                return
+            self._send_json({"status": "success", "likes": likes})
+            return
+
+        if parsed.path == "/api/health/logs":
+            uid = self._auth_user_id()
+            if not uid:
+                self._send_json({"status": "error", "message": "Unauthorized"}, status=401)
+                return
+            log = add_health_log(
+                uid,
+                str(body.get("bp", "")).strip(),
+                str(body.get("sugar", "")).strip(),
+                str(body.get("checkup_date", "")).strip(),
+                str(body.get("notes", "")).strip(),
+            )
+            self._send_json({"status": "success", "log": log}, status=201)
             return
 
         if parsed.path == "/api/farms":
