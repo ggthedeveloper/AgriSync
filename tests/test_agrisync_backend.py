@@ -96,3 +96,9 @@ def test_sqlite_advisory_persistence(tmp_path):
     init_db(db)
     row_id = save_advisory("Guntur", "Black", "Kharif", "Cotton", 88.0, db_path=db)
     assert row_id >= 1
+
+def test_sqlite_chat_log_persistence(tmp_path):
+    db = tmp_path / "test.db"
+    init_db(db)
+    row_id = save_chat_log("Best Kharif crop?", "Cotton or Paddy.", "gemini-3.5-flash-lite", db_path=db)
+    assert row_id >= 1
