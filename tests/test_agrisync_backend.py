@@ -142,3 +142,8 @@ def test_crop_ml_engine_rabi_wheat_alluvial():
     recs = CROP_ML_ENGINE.recommend(soil="Alluvial", season="Rabi", temp=18.5, rainfall=150.0, top_k=5)
     crops = [r["crop"] for r in recs]
     assert "Wheat" in crops
+
+def test_crop_ml_engine_profit_scales_with_acres():
+    r1 = CROP_ML_ENGINE.recommend(acres=1.0, top_k=1)[0]
+    r5 = CROP_ML_ENGINE.recommend(acres=5.0, top_k=1)[0]
+    assert r5["est_total_inr"] > r1["est_total_inr"]
