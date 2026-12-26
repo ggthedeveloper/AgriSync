@@ -263,12 +263,9 @@ def _local_agronomist_fallback(farm: Dict[str, Any], question: str) -> str:
     soil = farm.get("soil") or "local"
     season = farm.get("season") or "current"
     return (
-        f"- **Farm Context ({loc} · {soil} soil · {season}):** Prioritize certified ICAR varieties and split nitrogen top-dressing after soil moisture checks.
-"
-        f"- **Crop & Nutrient Advice:** Apply NPK based on your Soil Health Card and add Zinc Sulphate (25 kg/ha) if yellowing appears.
-"
-        f"- **Market & MSP Guidance:** Compare e-NAM / APMC modal prices against GoI MSP before selling; hold dry grain if 7-day trend is Bullish.
-"
+        f"- **Farm Context ({loc} · {soil} soil · {season}):** Prioritize certified ICAR varieties and split nitrogen top-dressing after soil moisture checks.\n"
+        f"- **Crop & Nutrient Advice:** Apply NPK based on your Soil Health Card and add Zinc Sulphate (25 kg/ha) if yellowing appears.\n"
+        f"- **Market & MSP Guidance:** Compare e-NAM / APMC modal prices against GoI MSP before selling; hold dry grain if 7-day trend is Bullish.\n"
         f"- **Helpline:** Call Kisan Call Centre (1800-180-1551) for district KVK support on: *{question}*."
     )
 
