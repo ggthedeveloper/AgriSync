@@ -126,3 +126,9 @@ def test_dl_leaf_model_returns_vision_metrics():
     assert "greenness_exg" in res["features"]
     assert "chlorosis_ratio" in res["features"]
     assert "necrosis_ratio" in res["features"]
+
+def test_decode_base64_image_handles_data_url():
+    import base64
+    raw = _make_png_bytes((40, 120, 40))
+    data_url = "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+    assert decode_base64_image(data_url) == raw
