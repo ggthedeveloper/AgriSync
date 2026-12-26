@@ -32,3 +32,9 @@ def test_config_paths_exist():
     assert DEFAULT_HOST == "127.0.0.1"
     assert DEFAULT_PORT == 8503
     assert len(GEMINI_MODELS) >= 1
+
+def test_soil_crop_csv_exists_and_nonempty():
+    csv_file = DATA_DIR / "india_soil_crop_dataset.csv"
+    assert csv_file.is_file()
+    lines = csv_file.read_text(encoding="utf-8").splitlines()
+    assert len(lines) >= 20
