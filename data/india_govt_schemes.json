@@ -1,0 +1,37 @@
+[
+  {
+    "id": "pm_kisan",
+    "name": "PM-KISAN Samman Nidhi",
+    "benefit": "₹6,000 / year direct bank transfer in 3 equal installments",
+    "eligibility": "All landholding farmer families across India with valid Aadhaar & eKYC",
+    "portal": "https://pmkisan.gov.in/"
+  },
+  {
+    "id": "pmfby",
+    "name": "Pradhan Mantri Fasal Bima Yojana (PMFBY)",
+    "benefit": "Comprehensive crop loss insurance (2% Kharif, 1.5% Rabi, 5% commercial)",
+    "eligibility": "Loanee & non-loanee farmers cultivating notified crops",
+    "portal": "https://pmfby.gov.in/"
+  },
+  {
+    "id": "kcc",
+    "name": "Kisan Credit Card (KCC)",
+    "benefit": "Short-term crop credit up to ₹3 lakh at 4% effective interest (with prompt repayment)",
+    "eligibility": "Owner-cultivators, tenant farmers, SHGs, and JLG farmers",
+    "portal": "https://www.myscheme.gov.in/schemes/kcc"
+  },
+  {
+    "id": "shc",
+    "name": "Soil Health Card (SHC)",
+    "benefit": "Free macro/micro-nutrient soil testing & crop-wise fertilizer dosage card",
+    "eligibility": "All farmers via district Krishi Vigyan Kendra (KVK) / agriculture office",
+    "portal": "https://soilhealth.dac.gov.in/"
+  },
+  {
+    "id": "enam",
+    "name": "e-NAM (National Agriculture Market)",
+    "benefit": "Pan-India transparent electronic APMC auction & direct e-payment",
+    "eligibility": "Farmers registered with any e-NAM integrated APMC mandi",
+    "portal": "https://www.enam.gov.in/"
+  }
+]
