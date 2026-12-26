@@ -398,7 +398,9 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
                 return
             farm = body.get("farm") or {}
             lang = str(body.get("language") or "en")
-            res = ask_rag_agronomist(question, farm, language=lang)
+            history = body.get("history") if isinstance(body.get("history"), list) else []
+            voice_mode = bool(body.get("voice_mode"))
+            res = ask_rag_agronomist(question, farm, language=lang, history=history, voice_mode=voice_mode)
             save_chat_log(question, res["answer"], res.get("model", "rag"), user_id=self._auth_user_id())
             self._send_json({"status": "success", **res})
             return

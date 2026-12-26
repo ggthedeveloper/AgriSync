@@ -328,3 +328,37 @@ def test_greeting_returns_helpful_welcome():
     assert res["available"] is True
     assert res["model"] == "greeting-assistant"
     assert "Guntur" in res["answer"]
+
+
+def test_live_voice_history_passed_to_gemini_and_chemical_guard_preserved(monkeypatch):
+    from backend.advisory_engine import ask_rag_agronomist
+    captured = {}
+
+    def fake_gemini(prompt, timeout=12):
+        captured["prompt"] = prompt
+        return ("Yes, wheat grows well in cool rabi months in Punjab.", "gemini-3.5-flash-lite")
+
+    monkeypatch.setattr("backend.advisory_engine._load_gemini_key", lambda: "test-key")
+    monkeypatch.setattr("backend.advisory_engine._call_gemini", fake_gemini)
+    monkeypatch.setattr("backend.live_data.fetch_live_web_reference", lambda q: {
+        "title": "Economy of India",
+        "summary": "The economy of India...",
+        "source_name": "Wikipedia: Economy of India",
+        "source_url": "https://en.wikipedia.org/wiki/Economy_of_India",
+        "retrieved_at": "2026-12-26T12:00:00+00:00",
+    })
+
+    history = [
+        {"role": "user", "text": "Which season suits wheat in Punjab?"},
+        {"role": "bot", "text": "Rabi season from November to April."},
+    ]
+    res = ask_rag_agronomist("tell me more", {"loc": "Ludhiana"}, language="en", history=history, voice_mode=True)
+    assert res["available"] is True
+    assert "LIVE 1-on-1 voice call" in captured["prompt"]
+    assert "Which season suits wheat in Punjab?" in captured["prompt"]
+    assert res["citations"] == []
+
+    # Chemical spray dosage safety guard must still refuse unverified dosage queries
+    chem_res = ask_rag_agronomist("what pesticide spray dosage for tomato", {}, history=history, voice_mode=True)
+    assert chem_res["available"] is False
+    assert chem_res["model"] == "chemical-safety-guard"

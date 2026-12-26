@@ -465,29 +465,75 @@ def _clean_pdf_passage(txt: str) -> str:
     return cleaned[:260] + ("..." if len(cleaned) > 260 else "")
 
 
+def _format_history(history: Optional[List[Dict[str, Any]]]) -> str:
+    if not isinstance(history, list):
+        return ""
+    turns = []
+    for item in history[-6:]:
+        if not isinstance(item, dict):
+            continue
+        role_raw = str(item.get("role") or "").strip().lower()
+        text = re.sub(r"\s+", " ", str(item.get("text") or "").strip())
+        if not text:
+            continue
+        speaker = "Farmer" if role_raw == "user" else "Assistant"
+        turns.append(f"{speaker}: {text[:260]}")
+    return ("\nRECENT CONVERSATION:\n" + "\n".join(turns)) if turns else ""
+
+
+def _is_relevant_web_ref(query: str, web_ref: Optional[Dict[str, Any]]) -> bool:
+    if not web_ref:
+        return False
+    q_tokens = {
+        tok for tok in re.findall(r"[0-9a-zA-Z\u0900-\u097F]+", (query or "").lower())
+        if len(tok) >= 4 and tok not in {"what", "when", "where", "which", "who", "whom", "whose", "will", "with", "from", "about", "there", "their", "this", "that", "tell", "capital", "india", "indian"}
+    }
+    title_low = str(web_ref.get("title") or "").lower()
+    summary_low = str(web_ref.get("summary") or "").lower()
+    agri_scheme_tokens = {
+        "scheme", "schemes", "yojana", "kisan", "pmfby", "pm-kisan", "kcc", "msp", "mandi",
+        "crop", "crops", "soil", "irrigation", "fertilizer", "farming", "farmer", "farmers",
+        "rice", "wheat", "cotton", "harvest", "kharif", "rabi", "zaid", "enam", "icar",
+    }
+    raw_tokens = set(re.findall(r"[0-9a-zA-Z\u0900-\u097F\-]+", (query or "").lower()))
+    if raw_tokens & agri_scheme_tokens:
+        return True
+    return any(tok in title_low or tok in summary_low[:160] for tok in q_tokens)
+
+
 def ask_rag_agronomist(
     question: str,
     farm: Dict[str, Any],
     language: str = "en",
+    history: Optional[List[Dict[str, Any]]] = None,
+    voice_mode: bool = False,
 ) -> Dict[str, Any]:
     q_trim = (question or "").strip()
     raw_low = set(re.findall(r"[0-9a-zA-Z\u0900-\u097F\-]+", q_trim.lower()))
+    history_ctx = _format_history(history)
+    voice_style = (
+        "This is a LIVE 1-on-1 voice call. Reply in 2-3 short, natural spoken sentences in plain text with NO markdown, asterisks, bullet symbols, or URLs. "
+        if voice_mode else ""
+    )
 
     # 1. Friendly greeting handler
     greetings = {"hi", "hello", "hey", "namaste", "नमस्ते", "hlo"}
     if raw_low and raw_low.issubset(greetings):
         loc_note = f" for {farm.get('loc')}" if farm.get("loc") else ""
+        answer = (
+            f"Namaste! I'm your AgriSync AI Assistant. How can I help{loc_note} today? You can ask about weather, crops, pests, schemes, or anything else."
+            if voice_mode else
+            f"Namaste! I'm your AgriSync AI Assistant. Ask me anything about:\n"
+            f"• Live weather{loc_note} (e.g. 'weather today')\n"
+            f"• Crop pests & diseases (DPPQS Rice, Cotton, Wheat guides)\n"
+            f"• Indian farmer schemes (PM-KISAN, PMFBY, KCC) or general questions"
+        )
         return {
             "available": True,
             "evidence_only": False,
             "model": "greeting-assistant",
             "citations": [],
-            "answer": (
-                f"Namaste! I'm your AgriSync AI Assistant. Ask me anything about:\n"
-                f"• Live weather{loc_note} (e.g. 'weather today')\n"
-                f"• Crop pests & diseases (DPPQS Rice, Cotton, Wheat guides)\n"
-                f"• Indian farmer schemes (PM-KISAN, PMFBY, KCC) or general questions"
-            ),
+            "answer": answer,
             "retrieved_at": _now_iso(),
         }
 
@@ -526,8 +572,9 @@ def ask_rag_agronomist(
         if _load_gemini_key():
             prompt = (
                 f"You are AgriSync's friendly agricultural assistant. Respond simply and clearly in language code '{language}'. "
-                "Summarize ONLY the verified DPPQS official passages below in 3 short bullet points for a farmer. Do NOT invent chemical dosages not in the passages.\n\n"
-                f"PASSAGES:\n{json.dumps(citations[:2], indent=2)}\n\nQUESTION: {q_trim}"
+                f"{voice_style}"
+                "Summarize ONLY the verified DPPQS official passages below clearly for a farmer. Do NOT invent chemical dosages not in the passages.\n\n"
+                f"PASSAGES:\n{json.dumps(citations[:2], indent=2)}{history_ctx}\n\nQUESTION: {q_trim}"
             )
             gem = _call_gemini(prompt)
             if gem:
@@ -578,6 +625,8 @@ def ask_rag_agronomist(
     except ImportError:
         from live_data import fetch_live_web_reference
     web_ref = fetch_live_web_reference(q_trim)
+    if not _is_relevant_web_ref(q_trim, web_ref):
+        web_ref = None
     if web_ref:
         web_cites.append({
             "source_name": web_ref["source_name"],
@@ -588,8 +637,9 @@ def ask_rag_agronomist(
 
     prompt = (
         f"You are AgriSync, a helpful, concise Indian assistant. Respond clearly in language code '{language}' in 2-4 simple sentences. "
+        f"{voice_style}"
         "Do NOT invent unverified chemical pesticide dosages. For Indian government schemes, note to verify current rules at official govt portals."
-        f"{web_ctx}\n\nUSER QUESTION: {q_trim}"
+        f"{web_ctx}{history_ctx}\n\nUSER QUESTION: {q_trim}"
     )
     gem = _call_gemini(prompt)
     if gem:
