@@ -62,3 +62,10 @@ def test_sqlite_init_and_mandi_seeding(tmp_path):
     init_db(db)
     mandis = get_mandi_prices(db_path=db)
     assert len(mandis) >= 10
+
+def test_sqlite_mandi_crop_filter(tmp_path):
+    db = tmp_path / "test.db"
+    init_db(db)
+    paddy = get_mandi_prices(crop="Paddy", db_path=db)
+    assert len(paddy) >= 2
+    assert all(r["crop"].lower() == "paddy" for r in paddy)
