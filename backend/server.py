@@ -21,6 +21,7 @@ try:
         get_verified_crop_advisory,
         list_verified_regions,
         search_verified_disease_symptoms,
+        transcribe_audio_with_gemini,
     )
     from backend.config import ALLOWED_ORIGINS, DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
     from backend.database import (
@@ -61,6 +62,7 @@ except ImportError:
         get_verified_crop_advisory,
         list_verified_regions,
         search_verified_disease_symptoms,
+        transcribe_audio_with_gemini,
     )
     from config import ALLOWED_ORIGINS, DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
     from database import (
@@ -257,13 +259,13 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
-        if parsed.path in ("/api/auth/login", "/api/auth/register", "/api/chat", "/api/diagnose"):
+        if parsed.path in ("/api/auth/login", "/api/auth/register", "/api/chat", "/api/diagnose", "/api/voice-turn"):
             if not RATE_LIMITER.allow(self._client_ip()):
                 self._send_json({"status": "error", "message": "Rate limit exceeded. Please wait a minute."}, status=429)
                 return
 
         length = int(self.headers.get("Content-Length", "0"))
-        limit_bytes = MAX_IMAGE_BODY_BYTES if parsed.path == "/api/diagnose" else MAX_JSON_BODY_BYTES
+        limit_bytes = MAX_IMAGE_BODY_BYTES if parsed.path in ("/api/diagnose", "/api/voice-turn") else MAX_JSON_BODY_BYTES
         if length > limit_bytes or length < 0:
             self._send_json({"status": "error", "message": "Payload too large"}, status=413)
             return
@@ -403,6 +405,31 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
             res = ask_rag_agronomist(question, farm, language=lang, history=history, voice_mode=voice_mode)
             save_chat_log(question, res["answer"], res.get("model", "rag"), user_id=self._auth_user_id())
             self._send_json({"status": "success", **res})
+            return
+
+        if parsed.path == "/api/voice-turn":
+            audio_b64 = str(body.get("audio_base64") or "").strip()
+            mime_type = str(body.get("mime_type") or "audio/webm").strip()
+            lang = str(body.get("language") or "en")
+            farm = body.get("farm") or {}
+            history = body.get("history") if isinstance(body.get("history"), list) else []
+            voice_mode = bool(body.get("voice_mode", True))
+            if not audio_b64:
+                self._send_json({"status": "error", "message": "Audio recording is required."}, status=400)
+                return
+            transcript = transcribe_audio_with_gemini(audio_b64, mime_type=mime_type, language=lang)
+            if transcript is None:
+                self._send_json({
+                    "status": "error",
+                    "message": "Voice transcription service could not process audio right now. Please type your question.",
+                }, status=503)
+                return
+            if not transcript:
+                self._send_json({"status": "silence", "transcript": "", "available": False, "citations": [], "answer": ""})
+                return
+            res = ask_rag_agronomist(transcript, farm, language=lang, history=history, voice_mode=voice_mode)
+            save_chat_log(transcript, res["answer"], res.get("model", "rag"), user_id=self._auth_user_id())
+            self._send_json({"status": "success", "transcript": transcript, **res})
             return
 
         self.send_error(404, "Endpoint not found")

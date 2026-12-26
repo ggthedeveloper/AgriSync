@@ -527,6 +527,70 @@ def _call_gemini(prompt: str, timeout: int = 12) -> Optional[Tuple[str, str]]:
     return None
 
 
+ALLOWED_AUDIO_MIMES = {"audio/webm", "audio/mp4", "audio/ogg", "audio/wav", "audio/mpeg", "audio/aac", "audio/flac", "audio/x-wav"}
+
+
+def transcribe_audio_with_gemini(
+    audio_base64: str,
+    mime_type: str = "audio/webm",
+    language: str = "en",
+    timeout: int = 16,
+) -> Optional[str]:
+    key = _load_gemini_key()
+    if not key or not isinstance(audio_base64, str) or not audio_base64.strip():
+        return None
+    raw_b64 = audio_base64.split(",", 1)[1].strip() if "," in audio_base64 else audio_base64.strip()
+    try:
+        decoded = base64.b64decode(raw_b64, validate=True)
+    except Exception:
+        return None
+    if len(decoded) < 100:
+        return ""
+
+    base_mime = str(mime_type or "audio/webm").split(";", 1)[0].strip().lower()
+    if base_mime == "audio/x-wav":
+        base_mime = "audio/wav"
+    if base_mime not in ALLOWED_AUDIO_MIMES:
+        base_mime = "audio/webm"
+
+    lang_code = (language or "en").strip().lower()[:5]
+    target_lang_name = LANGUAGE_LABELS.get(lang_code, f"language code '{lang_code}'")
+    prompt = (
+        f"Listen to this audio from a farmer and transcribe ONLY the exact spoken words in {target_lang_name} "
+        "(or English if they spoke English). Output plain text only, with no quotes, explanations, or formatting. "
+        "If the audio has only silence or background noise with no speech, reply strictly with [SILENCE]."
+    )
+    body = json.dumps({
+        "contents": [{
+            "parts": [
+                {"text": prompt},
+                {"inline_data": {"mime_type": base_mime, "data": raw_b64}},
+            ]
+        }]
+    }).encode("utf-8")
+    for model_name in GEMINI_MODELS:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            text = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+                .strip()
+            )
+            if not text:
+                continue
+            if "[SILENCE]" in text.upper():
+                return ""
+            return text.strip("\"' \n")
+        except Exception:
+            continue
+    return None
+
+
 def _clean_pdf_passage(txt: str) -> str:
     cleaned = re.sub(r"INTEGRATED PEST MANAGEMENT PACKAGE FOR (RICE|COTTON|WHEAT)", "", txt, flags=re.IGNORECASE)
     cleaned = re.sub(r"AESA based IPM[^A-Za-z0-9]{0,6}(Wheat|Rice|Cotton)?", "", cleaned, flags=re.IGNORECASE)

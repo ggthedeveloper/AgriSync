@@ -400,3 +400,28 @@ def test_multilingual_chat_and_voice_greetings_weather_and_rag(monkeypatch):
 
     city_weather = ask_rag_agronomist("weather in Pune", {}, language="en")
     assert city_weather["model"] == "live-open-meteo" and city_weather["available"] is True
+
+
+def test_transcribe_audio_with_gemini_handles_silence_and_speech(monkeypatch):
+    import base64
+    from backend.advisory_engine import transcribe_audio_with_gemini
+    sample_b64 = base64.b64encode(b"\x00" * 200).decode()
+
+    class FakeResp:
+        def __init__(self, txt):
+            self.txt = txt
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return json.dumps({"candidates": [{"content": {"parts": [{"text": self.txt}]}}]}).encode()
+
+    monkeypatch.setattr("backend.advisory_engine._load_gemini_key", lambda: "test-key")
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=16: FakeResp("[SILENCE]"))
+    assert transcribe_audio_with_gemini(sample_b64, "audio/webm;codecs=opus", "en") == ""
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=16: FakeResp("what is wheat msp"))
+    assert transcribe_audio_with_gemini(sample_b64, "audio/webm", "hi") == "what is wheat msp"
+
+    assert transcribe_audio_with_gemini("not-valid-base64!!!", "audio/webm", "en") is None

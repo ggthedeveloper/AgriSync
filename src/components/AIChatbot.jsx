@@ -91,6 +91,11 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
   const ttsTimerRef = useRef(null);
   const rearmTimerRef = useRef(null);
   const fatalMicErrRef = useRef(false);
+  const useCloudVoiceRef = useRef(false);
+  const mediaRecRef = useRef(null);
+  const micStreamRef = useRef(null);
+  const discardRecRef = useRef(false);
+  const vadTimersRef = useRef({ poll: null, max: null, audioCtx: null });
 
   messagesRef.current = messages;
   liveModeRef.current = liveMode;
@@ -142,6 +147,34 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     }
   };
 
+  const releaseMicStream = () => {
+    if (micStreamRef.current) {
+      try { micStreamRef.current.getTracks().forEach((t) => t.stop()); } catch {}
+      micStreamRef.current = null;
+    }
+  };
+
+  const stopCloudCapture = (discard = true) => {
+    if (vadTimersRef.current.poll) {
+      clearInterval(vadTimersRef.current.poll);
+      vadTimersRef.current.poll = null;
+    }
+    if (vadTimersRef.current.max) {
+      clearTimeout(vadTimersRef.current.max);
+      vadTimersRef.current.max = null;
+    }
+    if (vadTimersRef.current.audioCtx) {
+      try { vadTimersRef.current.audioCtx.close(); } catch {}
+      vadTimersRef.current.audioCtx = null;
+    }
+    if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
+      discardRecRef.current = discard;
+      try { mediaRecRef.current.stop(); } catch {}
+    } else if (discard) {
+      setListening(false);
+    }
+  };
+
   const stopLiveRecognition = () => {
     if (rearmTimerRef.current) {
       clearTimeout(rearmTimerRef.current);
@@ -151,7 +184,213 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
       try { liveRecRef.current.abort(); } catch {}
       liveRecRef.current = null;
     }
+    stopCloudCapture(true);
     setListening(false);
+  };
+
+  const submitVoiceBlob = async (blob, mimeType, forLive) => {
+    if (!blob || blob.size < 400) {
+      turnLockRef.current = false;
+      if (forLive && liveModeRef.current && !micMutedRef.current) startLiveListening();
+      return;
+    }
+    turnLockRef.current = true;
+    stopSpeech();
+    if (forLive) {
+      setLiveState("thinking");
+      setLiveError("");
+    }
+    setLoading(true);
+    loadingRef.current = true;
+
+    try {
+      const b64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+      const activeFarm = farm || S.get("farm", {});
+      const recentHistory = messagesRef.current.slice(-6).map((m) => ({
+        role: m.role,
+        text: String(m.text || "").slice(0, 260),
+      }));
+      const data = await postJSON(
+        "/api/voice-turn",
+        {
+          audio_base64: b64,
+          mime_type: mimeType || "audio/webm",
+          farm: activeFarm,
+          language: aiLangRef.current,
+          history: recentHistory,
+          voice_mode: forLive,
+        },
+        22000
+      );
+
+      if (data?.status === "silence") {
+        setLoading(false);
+        loadingRef.current = false;
+        turnLockRef.current = false;
+        if (forLive && liveModeRef.current && !micMutedRef.current) {
+          startLiveListening();
+        }
+        return;
+      }
+
+      const heard = String(data?.transcript || "").trim();
+      const replyText = (data?.status === "success" && data?.answer) ? data.answer : UNAVAILABLE_MSG;
+      const citationsList = Array.isArray(data?.citations) ? data.citations : [];
+
+      if (heard) {
+        if (forLive) setLastHeard(heard);
+        setMessages((prev) => [
+          ...prev,
+          { role: "user", text: heard, timestamp: Date.now() },
+          { role: "bot", text: replyText, citations: citationsList, timestamp: Date.now() },
+        ]);
+      } else {
+        setMessages((prev) => [...prev, { role: "bot", text: replyText, citations: citationsList, timestamp: Date.now() }]);
+      }
+      if (forLive) setLiveReply({ text: replyText, citations: citationsList });
+      setLoading(false);
+      loadingRef.current = false;
+      turnLockRef.current = false;
+
+      speakText(replyText, () => {
+        if (liveModeRef.current) {
+          if (micMutedRef.current) setLiveState("paused");
+          else startLiveListening();
+        }
+      });
+    } catch (err) {
+      const errMsg = err?.serverMessage ? err.serverMessage : UNAVAILABLE_MSG;
+      setLoading(false);
+      loadingRef.current = false;
+      turnLockRef.current = false;
+      if (forLive) {
+        setLiveState("paused");
+        setLiveError(errMsg);
+      } else {
+        setMessages((prev) => [...prev, { role: "bot", text: errMsg, citations: [], timestamp: Date.now() }]);
+      }
+    }
+  };
+
+  const startCloudMicCapture = async (forLive) => {
+    if (forLive && (!liveModeRef.current || micMutedRef.current || turnLockRef.current || loadingRef.current || speakingRef.current)) {
+      return;
+    }
+    if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") return;
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      if (forLive) {
+        setLiveState("paused");
+        setLiveError("Microphone recording isn't available in this browser. Type below.");
+      }
+      return;
+    }
+
+    try {
+      const stream = micStreamRef.current && micStreamRef.current.active
+        ? micStreamRef.current
+        : await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStreamRef.current = stream;
+
+      if (forLive && (!liveModeRef.current || micMutedRef.current)) {
+        if (!liveModeRef.current) releaseMicStream();
+        return;
+      }
+
+      const preferred = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+      const mimeType = preferred.find((m) => MediaRecorder.isTypeSupported?.(m)) || "";
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const chunks = [];
+      discardRecRef.current = false;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        mediaRecRef.current = null;
+        if (vadTimersRef.current.poll) { clearInterval(vadTimersRef.current.poll); vadTimersRef.current.poll = null; }
+        if (vadTimersRef.current.max) { clearTimeout(vadTimersRef.current.max); vadTimersRef.current.max = null; }
+        if (vadTimersRef.current.audioCtx) { try { vadTimersRef.current.audioCtx.close(); } catch {} vadTimersRef.current.audioCtx = null; }
+        setListening(false);
+        if (!liveModeRef.current) releaseMicStream();
+        if (discardRecRef.current) return;
+        const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || "audio/webm" });
+        submitVoiceBlob(blob, recorder.mimeType || mimeType || "audio/webm", forLive);
+      };
+
+      mediaRecRef.current = recorder;
+      recorder.start(250);
+      setListening(true);
+      if (forLive) {
+        setLiveState("listening");
+        setLiveError("");
+      }
+
+      // Real-time Web Audio VAD auto-stops on silence after speech in Live mode
+      if (forLive) {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx();
+            const src = ctx.createMediaStreamSource(stream);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 256;
+            src.connect(analyser);
+            const buf = new Uint8Array(analyser.frequencyBinCount);
+            let heardSpeech = false;
+            let silentMs = 0;
+            vadTimersRef.current.audioCtx = ctx;
+            vadTimersRef.current.poll = setInterval(() => {
+              analyser.getByteTimeDomainData(buf);
+              let sum = 0;
+              for (let i = 0; i < buf.length; i++) {
+                const v = (buf[i] - 128) / 128;
+                sum += v * v;
+              }
+              const rms = Math.sqrt(sum / buf.length);
+              if (rms > 0.025) {
+                heardSpeech = true;
+                silentMs = 0;
+              } else if (heardSpeech) {
+                silentMs += 120;
+                if (silentMs >= 1350 && mediaRecRef.current === recorder && recorder.state === "recording") {
+                  stopCloudCapture(false);
+                }
+              }
+            }, 120);
+          }
+        } catch {}
+        vadTimersRef.current.max = setTimeout(() => {
+          if (mediaRecRef.current === recorder && recorder.state === "recording") {
+            stopCloudCapture(false);
+          }
+        }, 12000);
+      }
+    } catch (err) {
+      mediaRecRef.current = null;
+      setListening(false);
+      const name = err?.name || "";
+      const denied = name === "NotAllowedError" || name === "PermissionDeniedError";
+      const notFound = name === "NotFoundError" || name === "DevicesNotFoundError";
+      if (forLive) {
+        fatalMicErrRef.current = true;
+        setMicMuted(true);
+        micMutedRef.current = true;
+        setLiveState(denied ? "error" : "paused");
+        setLiveError(
+          denied
+            ? "Microphone permission denied. Allow mic access in browser settings, or type below."
+            : notFound
+            ? "No microphone detected. Connect a mic or type below."
+            : "Could not access microphone. Type below to continue chatting."
+        );
+      }
+    }
   };
 
   const startLiveListening = () => {
@@ -160,12 +399,11 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     }
     if (typeof window === "undefined") return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      setLiveState("paused");
-      setLiveError("Voice mic isn't supported in this browser. Type below and AgriSync will reply.");
+    if (!SR || useCloudVoiceRef.current) {
+      startCloudMicCapture(true);
       return;
     }
-    if (liveRecRef.current) return;
+    if (liveRecRef.current || mediaRecRef.current) return;
 
     try {
       fatalMicErrRef.current = false;
@@ -202,24 +440,25 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
         const code = ev?.error || "";
         liveRecRef.current = null;
         setListening(false);
-        if (code === "not-allowed" || code === "service-not-allowed") {
+        if (code === "network" || code === "service-not-allowed" || code === "language-not-supported") {
+          useCloudVoiceRef.current = true;
+          if (liveModeRef.current && !micMutedRef.current) {
+            setTimeout(() => startCloudMicCapture(true), 80);
+          }
+          return;
+        }
+        if (code === "not-allowed") {
           fatalMicErrRef.current = true;
           setMicMuted(true);
           micMutedRef.current = true;
           setLiveState("error");
           setLiveError("Microphone access denied. Allow mic permission or type below.");
-        } else if (code === "audio-capture" || code === "language-not-supported" || code === "network") {
+        } else if (code === "audio-capture") {
           fatalMicErrRef.current = true;
           setMicMuted(true);
           micMutedRef.current = true;
           setLiveState("paused");
-          setLiveError(
-            code === "audio-capture"
-              ? "No working microphone detected. Connect a mic or type below."
-              : code === "network"
-              ? "Speech recognition needs network access. Type below meanwhile."
-              : "Browser speech recognition isn't available for this language; type below."
-          );
+          setLiveError("No working microphone detected. Connect a mic or type below.");
         }
       };
 
@@ -227,7 +466,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
         liveRecRef.current = null;
         setListening(false);
         setInterimText("");
-        if (!fatalMicErrRef.current && liveModeRef.current && !micMutedRef.current && !turnLockRef.current && !speakingRef.current && !loadingRef.current) {
+        if (!fatalMicErrRef.current && !useCloudVoiceRef.current && liveModeRef.current && !micMutedRef.current && !turnLockRef.current && !speakingRef.current && !loadingRef.current) {
           rearmTimerRef.current = setTimeout(() => {
             rearmTimerRef.current = null;
             startLiveListening();
@@ -239,8 +478,8 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
       r.start();
     } catch {
       liveRecRef.current = null;
-      setListening(false);
-      setLiveState("paused");
+      useCloudVoiceRef.current = true;
+      startCloudMicCapture(true);
     }
   };
 
@@ -376,12 +615,13 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
 
   sendQueryRef.current = sendQuery;
 
-  // Standard single-turn mic in normal chat mode
+  // Standard single-turn mic in normal chat mode (SpeechRecognition with MediaRecorder fallback)
   useEffect(() => {
     if (typeof window === "undefined") return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { setSpeechSupported(false); return; }
-    setSpeechSupported(true);
+    const hasMedia = Boolean(navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined");
+    setSpeechSupported(Boolean(SR || hasMedia));
+    if (!SR) { recRef.current = null; return; }
     const r = new SR();
     r.continuous = false;
     r.interimResults = true;
@@ -393,8 +633,16 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
         sendQueryRef.current?.(t.trim());
       }
     };
-    r.onend = () => { if (!liveModeRef.current) setListening(false); };
-    r.onerror = () => { if (!liveModeRef.current) setListening(false); };
+    r.onend = () => { if (!liveModeRef.current && !mediaRecRef.current) setListening(false); };
+    r.onerror = (ev) => {
+      if (!liveModeRef.current) {
+        setListening(false);
+        if (ev?.error === "network" || ev?.error === "service-not-allowed" || ev?.error === "language-not-supported") {
+          useCloudVoiceRef.current = true;
+          startCloudMicCapture(false);
+        }
+      }
+    };
     recRef.current = r;
   }, [aiLang]);
 
@@ -402,18 +650,32 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     return () => {
       liveModeRef.current = false;
       stopLiveRecognition();
+      releaseMicStream();
       stopSpeech();
     };
   }, []);
 
   const toggleMic = () => {
-    if (!recRef.current) return;
+    if (mediaRecRef.current && mediaRecRef.current.state === "recording") {
+      stopCloudCapture(false);
+      return;
+    }
+    if (!recRef.current || useCloudVoiceRef.current) {
+      startCloudMicCapture(false);
+      return;
+    }
     if (listening) {
       try { recRef.current.stop(); } catch {}
       setListening(false);
     } else {
       setListening(true);
-      try { recRef.current.start(); } catch { setListening(false); }
+      try {
+        recRef.current.start();
+      } catch {
+        setListening(false);
+        useCloudVoiceRef.current = true;
+        startCloudMicCapture(false);
+      }
     }
   };
 
@@ -448,6 +710,7 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
     liveModeRef.current = false;
     turnLockRef.current = false;
     stopLiveRecognition();
+    releaseMicStream();
     stopSpeech();
     setLiveMode(false);
     setLiveState("idle");
@@ -471,6 +734,10 @@ export function AIChatbot({ lang = "en", th = {}, farm = null }) {
   };
 
   const interruptAndSpeak = () => {
+    if (mediaRecRef.current && mediaRecRef.current.state === "recording") {
+      stopCloudCapture(false);
+      return;
+    }
     stopSpeech();
     setMicMuted(false);
     micMutedRef.current = false;
