@@ -85,7 +85,7 @@ export function AIChatbot({ lang = "en", th = {} }) {
       const farm = S.get("farm", {});
       const data = await postJSON("/api/chat", { question: userPrompt, farm, language: lang }, 14000);
       if (data?.status === "success" && data.answer) {
-        const cites = (data.citations || []).map(c => c.source).join(" | ");
+        const cites = (data.citations || []).map(c => `${c.source_name} (${c.source_url})`).join(" | ");
         const fullTxt = cites ? `${data.answer}\n\nSources: ${cites}` : data.answer;
         setMessages((prev) => [...prev, { role: "bot", text: fullTxt, timestamp: Date.now() }]);
         setLoading(false);

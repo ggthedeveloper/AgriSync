@@ -60,9 +60,17 @@ export default function Market({ th, L, farm }) {
 
       {mktTab === "msp" && (
         <div>
-          {mspResp?.source && (
+          {!mspResp?.available ? (
+            <Card th={th}>
+              <strong style={{ color: th.tx }}>Official MSP Reference</strong>
+              <p style={{ fontSize: 13, color: th.sub, margin: "6px 0" }}>{mspResp?.message || "Verified data currently unavailable."}</p>
+              <a href={mspResp?.source_url || "https://desagri.gov.in/"} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, fontWeight: 700, color: th.ac }}>
+                Check Directorate of Economics &amp; Statistics (GoI) ↗
+              </a>
+            </Card>
+          ) : (
             <div style={{ fontSize: 12, color: th.mt, marginBottom: 10 }}>
-              <strong>Source:</strong> {mspResp.source} — {mspResp.note}
+              <strong>Source:</strong> {mspResp.source_name} ({mspResp.marketing_season}, {mspResp.effective_year})
             </div>
           )}
           {(mspResp?.items || []).map(m => (

@@ -24,6 +24,8 @@ try:
     from backend.config import DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
     from backend.database import (
         add_farm,
+        delete_farm,
+        get_farm_by_id,
         cache_live_mandis,
         create_user_with_farm,
         get_govt_schemes,
@@ -34,6 +36,8 @@ try:
     )
     from backend.live_data import _load_env_var, fetch_live_weather, fetch_official_agmarknet_mandis
     from backend.security import (
+        MAX_IMAGE_BODY_BYTES,
+        MAX_JSON_BODY_BYTES,
         SlidingWindowRateLimiter,
         create_session_token,
         hash_password,
@@ -53,6 +57,8 @@ except ImportError:
     from config import DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
     from database import (
         add_farm,
+        delete_farm,
+        get_farm_by_id,
         cache_live_mandis,
         create_user_with_farm,
         get_govt_schemes,
@@ -63,6 +69,8 @@ except ImportError:
     )
     from live_data import _load_env_var, fetch_live_weather, fetch_official_agmarknet_mandis
     from security import (
+        MAX_IMAGE_BODY_BYTES,
+        MAX_JSON_BODY_BYTES,
         SlidingWindowRateLimiter,
         create_session_token,
         hash_password,
@@ -145,9 +153,27 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
             self._send_json({"status": "success", "farms": user.get("farms", []) if user else []})
             return
 
+        if path.startswith("/api/farms/"):
+            uid = self._auth_user_id()
+            if not uid:
+                self._send_json({"status": "error", "message": "Unauthorized"}, status=401)
+                return
+            try:
+                fid = int(path.split("/api/farms/", 1)[1])
+            except ValueError:
+                self._send_json({"status": "error", "message": "Invalid farm id"}, status=400)
+                return
+            farm = get_farm_by_id(fid, uid)
+            if not farm:
+                self._send_json({"status": "error", "message": "Forbidden or farm not found"}, status=403)
+                return
+            self._send_json({"status": "success", "farm": farm})
+            return
+
         if path == "/api/weather/live":
             loc = qs.get("loc", [""])[0]
-            self._send_json({"status": "success", **fetch_live_weather(loc)})
+            st = qs.get("state", [""])[0]
+            self._send_json({"status": "success", **fetch_live_weather(loc, state=st)})
             return
 
         if path == "/api/regions":
@@ -213,6 +239,10 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
                 return
 
         length = int(self.headers.get("Content-Length", "0"))
+        limit_bytes = MAX_IMAGE_BODY_BYTES if parsed.path == "/api/diagnose" else MAX_JSON_BODY_BYTES
+        if length > limit_bytes or length < 0:
+            self._send_json({"status": "error", "message": "Payload too large"}, status=413)
+            return
         raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
             body = json.loads(raw.decode("utf-8"))

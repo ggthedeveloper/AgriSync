@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import base64
-import csv
 import io
 import json
 import os
+import re
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,29 +18,10 @@ try:
 except ImportError:
     from config import DATA_DIR, GEMINI_MODELS, UNAVAILABLE_MSG
 
-
-STATE_INSTITUTIONS = {
-    "Andhra Pradesh": "ANGRAU / ICAR-IIRR",
-    "Telangana": "PJTSAU / ICAR-IIRR",
-    "Punjab": "PAU Ludhiana / ICAR-IIWBR",
-    "Haryana": "CCSHAU Hisar / ICAR-CSSRI",
-    "Maharashtra": "MPKV Rahuri / ICAR-CICR Nagpur",
-    "Madhya Pradesh": "RVSKVV / ICAR-IISR Indore",
-    "Gujarat": "AAU Anand / JAU Junagadh",
-    "Rajasthan": "SKRAU Bikaner / ICAR-CAZRI",
-    "Karnataka": "UAS Bengaluru / UAS Dharwad",
-    "Tamil Nadu": "TNAU Coimbatore",
-    "Kerala": "KAU Thrissur / ICAR-IISR",
-    "Uttar Pradesh": "CSAUA&T Kanpur / ICAR-IISR",
-    "Bihar": "BAU Sabour / RPCAU Pusa",
-    "West Bengal": "BCKV Mohanpur / ICAR-CRIJAF",
-    "Odisha": "OUAT Bhubaneswar / ICAR-NRRI",
-    "Chhattisgarh": "IGKV Raipur",
-    "Jharkhand": "BAU Ranchi",
-    "Assam": "AAU Jorhat",
-    "Himachal Pradesh": "YSPUHF Solan / CSKHPKV Palampur",
-    "Jammu & Kashmir": "SKUAST-Kashmir / SKUAST-Jammu",
-    "Uttarakhand": "GBPUAT Pantnagar",
+STOPWORDS = {
+    "the", "and", "for", "with", "that", "this", "what", "when", "where", "which",
+    "how", "can", "should", "from", "about", "into", "your", "have", "best", "crop",
+    "farm", "farming", "india", "indian", "please", "tell", "give", "need",
 }
 
 
@@ -48,36 +29,51 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def load_soil_crop_records() -> List[Dict[str, str]]:
-    csv_path = DATA_DIR / "india_soil_crop_dataset.csv"
-    if not csv_path.is_file():
+def _has_valid_provenance(rec: Dict[str, Any]) -> bool:
+    required = ("source_url", "publication_ref", "year", "geographical_coverage", "state", "district", "season", "crop")
+    for k in required:
+        val = str(rec.get(k) or "").strip()
+        if not val:
+            return False
+    return str(rec.get("source_url", "")).startswith("https://")
+
+
+def load_verified_advisory_records() -> List[Dict[str, Any]]:
+    p = DATA_DIR / "verified_crop_advisory.json"
+    if not p.is_file():
         return []
-    with csv_path.open("r", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    return [r for r in raw if isinstance(r, dict) and _has_valid_provenance(r)]
 
 
 def load_diseases() -> List[Dict[str, Any]]:
     p = DATA_DIR / "india_crop_diseases.json"
-    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else []
+    if not p.is_file():
+        return []
+    items = json.loads(p.read_text(encoding="utf-8"))
+    return [d for d in items if isinstance(d, dict) and str(d.get("source_url", "")).startswith("https://")]
 
 
 def load_schemes() -> List[Dict[str, Any]]:
     p = DATA_DIR / "india_govt_schemes.json"
-    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else []
+    if not p.is_file():
+        return []
+    items = json.loads(p.read_text(encoding="utf-8"))
+    return [s for s in items if isinstance(s, dict) and str(s.get("portal", "")).startswith("https://")]
 
 
 def list_verified_regions() -> List[Dict[str, str]]:
     seen = set()
     out: List[Dict[str, str]] = []
-    for r in load_soil_crop_records():
+    for r in load_verified_advisory_records():
         key = (r["state"], r["district"])
         if key not in seen:
             seen.add(key)
             out.append({
                 "state": r["state"],
                 "district": r["district"],
-                "soil": r["soil"],
-                "institution": STATE_INSTITUTIONS.get(r["state"], "ICAR / State Agricultural University"),
+                "source_url": r["source_url"],
+                "publication_ref": r["publication_ref"],
             })
     return out
 
@@ -87,87 +83,93 @@ def get_verified_crop_advisory(
     state: str = "",
     season: str = "",
     soil: str = "",
+    records_override: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    loc_q = (district or "").strip().lower()
+    dist_q = (district or "").strip().lower()
     state_q = (state or "").strip().lower()
-    if not loc_q and not state_q:
+    season_q = (season or "").strip().lower()
+
+    if not dist_q or not state_q:
         return {
             "available": False,
-            "message": "Missing farm district/state. Please update your farm profile to receive location-specific advisory.",
+            "message": f"{UNAVAILABLE_MSG} Both exact district and state are required for location-specific crop advisory.",
             "recommendations": [],
             "retrieved_at": _now_iso(),
         }
 
-    records = load_soil_crop_records()
+    records = [r for r in (records_override if records_override is not None else load_verified_advisory_records()) if _has_valid_provenance(r)]
+
+    # Exact district AND exact state match required — never cross-match another state or district
     matches = [
         r for r in records
-        if (loc_q and r["district"].lower() == loc_q) or (state_q and r["state"].lower() == state_q)
+        if r["district"].strip().lower() == dist_q and r["state"].strip().lower() == state_q
     ]
-
-    # Strict rule: never silently substitute another district or state
     if not matches:
         return {
             "available": False,
-            "message": f"{UNAVAILABLE_MSG} No verified ICAR/SAU crop calendar record found for '{district or state}'. Consult your district KVK or Soil Health Card portal.",
+            "message": f"{UNAVAILABLE_MSG} No verified provenance-backed crop record exists for {district}, {state}. Consult your district KVK (https://kvk.icar.gov.in/).",
             "recommendations": [],
             "retrieved_at": _now_iso(),
         }
 
-    if season:
-        season_matches = [r for r in matches if r["season"].lower() == season.strip().lower()]
-        if season_matches:
-            matches = season_matches
+    # Strict season match — never substitute another season
+    if season_q:
+        matches = [r for r in matches if r["season"].strip().lower() == season_q]
+        if not matches:
+            return {
+                "available": False,
+                "message": f"{UNAVAILABLE_MSG} No verified crop record for {district}, {state} in {season} season.",
+                "recommendations": [],
+                "retrieved_at": _now_iso(),
+            }
 
     soil_mismatch = False
-    if soil and not any(r["soil"].lower() == soil.strip().lower() for r in matches):
+    if soil and not any(str(r.get("soil", "")).strip().lower() == soil.strip().lower() for r in matches):
         soil_mismatch = True
-
-    recs = []
-    for r in matches:
-        st = r["state"]
-        recs.append({
-            "crop": r["crop"],
-            "state": st,
-            "district": r["district"],
-            "season": r["season"],
-            "recommended_soil": r["soil"],
-            "ph_reference": float(r["ph"]),
-            "rainfall_mm_ref": float(r["rainfall"]),
-            "benchmark_yield_q_ha": float(r["yield_q_ha"]),
-            "goi_msp_inr_q": float(r["msp_inr"]),
-            "source_institution": STATE_INSTITUTIONS.get(st, "ICAR / State Agricultural University"),
-        })
 
     return {
         "available": True,
         "district": matches[0]["district"],
         "state": matches[0]["state"],
         "soil_mismatch_note": (
-            f"Note: Your registered soil ('{soil}') differs from the benchmark record ('{matches[0]['soil']}'). Verify NPK/pH via your Soil Health Card before sowing."
+            f"Note: Registered soil ('{soil}') differs from the referenced soil ('{matches[0].get('soil', '')}'). Verify with your Soil Health Card."
             if soil_mismatch else ""
         ),
-        "recommendations": recs,
-        "source": "ICAR / State Agricultural University Reference Dataset & GoI CACP MSP",
+        "recommendations": matches,
         "retrieved_at": _now_iso(),
     }
 
 
-def get_cacp_msp_reference() -> Dict[str, Any]:
-    records = load_soil_crop_records()
-    seen = {}
-    for r in records:
-        crop = r["crop"]
-        if crop not in seen:
-            seen[crop] = {
-                "crop": crop,
-                "season": r["season"],
-                "msp_inr_q": float(r["msp_inr"]),
-            }
+def get_cacp_msp_reference(msp_path: Optional[Path] = None) -> Dict[str, Any]:
+    p = msp_path or (DATA_DIR / "verified_msp.json")
+    if not p.is_file():
+        return {
+            "available": False,
+            "message": f"{UNAVAILABLE_MSG} Official MSP dataset not found.",
+            "items": [],
+            "retrieved_at": _now_iso(),
+        }
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if not data.get("verified_current") or not data.get("items"):
+        return {
+            "available": False,
+            "verified_current": False,
+            "effective_year": data.get("effective_year", "Unverified"),
+            "marketing_season": data.get("marketing_season", "N/A"),
+            "source_name": data.get("source_name", "CACP / GoI"),
+            "source_url": data.get("source_url", "https://desagri.gov.in/"),
+            "message": f"{UNAVAILABLE_MSG} Current official GoI MSP rate is not verified for live display; verify on {data.get('source_url', 'https://desagri.gov.in/')}.",
+            "items": [],
+            "retrieved_at": _now_iso(),
+        }
     return {
         "available": True,
-        "source": "Commission for Agricultural Costs and Prices (CACP), Ministry of Agriculture & Farmers Welfare, GoI (Reference)",
-        "note": "Reference MSP rates only; actual APMC mandi auction prices vary daily by grade and moisture.",
-        "items": sorted(seen.values(), key=lambda x: x["crop"]),
+        "verified_current": True,
+        "effective_year": data["effective_year"],
+        "marketing_season": data["marketing_season"],
+        "source_name": data["source_name"],
+        "source_url": data["source_url"],
+        "items": data["items"],
         "retrieved_at": _now_iso(),
     }
 
@@ -194,6 +196,7 @@ def analyze_image_quality_and_guidance(image_base64: str) -> Dict[str, Any]:
 
     return {
         "automated_diagnosis_enabled": False,
+        "chemical_dosage_disabled": True,
         "quality_ok": len(issues) == 0,
         "image_metrics": {
             "width": w,
@@ -203,8 +206,8 @@ def analyze_image_quality_and_guidance(image_base64: str) -> Dict[str, Any]:
         },
         "quality_issues": issues,
         "limitation_notice": (
-            "Automated image-based disease diagnosis is intentionally disabled because no independently validated Indian crop pathology vision dataset/model is loaded. "
-            "Use the verified symptom-information assistant below and consult your district KVK or Kisan Call Centre (1800-180-1551) before applying chemical pesticides."
+            "Automated image-based disease diagnosis and unverified chemical dosages are intentionally disabled. "
+            "Consult your district Krishi Vigyan Kendra (KVK) or Kisan Call Centre (1800-180-1551) before applying any pesticide."
         ),
         "diseases_reference": load_diseases(),
         "retrieved_at": _now_iso(),
@@ -224,9 +227,10 @@ def search_verified_disease_symptoms(crop: str = "", query: str = "") -> Dict[st
         filtered.append(d)
     return {
         "available": len(filtered) > 0,
-        "source": "ICAR Crop Pathology Reference Guide",
+        "chemical_dosage_disabled": True,
+        "source": "DPPQS / ICAR KVK Reference (https://ppqs.gov.in/)",
         "items": filtered,
-        "advisory_note": "Verify dosage with a local agricultural officer or KVK before spraying.",
+        "advisory_note": "Chemical dosages are disabled pending CIB&RC label verification; consult KVK before spraying.",
         "retrieved_at": _now_iso(),
     }
 
@@ -247,36 +251,37 @@ def _load_gemini_key() -> Optional[str]:
 
 
 def retrieve_verified_context(question: str, farm: Dict[str, Any]) -> List[Dict[str, str]]:
-    q_tokens = {t.strip("?,.") for t in (question or "").lower().split() if len(t) > 2}
-    citations: List[Dict[str, str]] = []
+    tokens = {
+        t for t in re.findall(r"[a-z0-9\-]+", (question or "").lower())
+        if len(t) >= 4 and t not in STOPWORDS
+    }
+    if not tokens:
+        return []
 
-    loc = (farm.get("district") or farm.get("loc") or "").strip()
-    if loc:
-        adv = get_verified_crop_advisory(district=loc, state=farm.get("state", ""), season=farm.get("season", ""))
-        if adv.get("available"):
-            crops_str = ", ".join(f"{r['crop']} ({r['season']}, MSP ₹{r['goi_msp_inr_q']}/q)" for r in adv["recommendations"][:4])
-            citations.append({
-                "source": adv["source"],
-                "excerpt": f"Verified regional crops for {adv['district']}, {adv['state']}: {crops_str}",
-            })
+    citations: List[Dict[str, str]] = []
 
     for d in load_diseases():
         hay = f"{d['crop']} {d['disease']} {d['symptoms']}".lower()
-        if any(tok in hay for tok in q_tokens):
+        hits = sum(1 for tok in tokens if tok in hay)
+        if hits >= 2 or any(tok in d["disease"].lower() for tok in tokens):
             citations.append({
-                "source": f"ICAR Pathology Reference — {d['disease']}",
-                "excerpt": f"Symptoms: {d['symptoms']} Management: {d['treatment']}",
+                "source_name": d["source_name"],
+                "source_url": d["source_url"],
+                "excerpt": f"{d['disease']} ({d['crop']}): {d['symptoms']} | {d['management_guidance']}",
             })
 
     for s in load_schemes():
-        hay = f"{s['name']} {s['benefit']} {s['eligibility']}".lower()
-        if any(tok in hay for tok in q_tokens) or "scheme" in q_tokens or "loan" in q_tokens or "insurance" in q_tokens:
+        hay = f"{s['id']} {s['name']} {s['benefit']} {s['eligibility']}".lower()
+        hits = sum(1 for tok in tokens if tok in hay)
+        if hits >= 2 or any(tok in s["name"].lower() for tok in tokens if len(tok) >= 5):
             citations.append({
-                "source": f"Official Portal — {s['name']} ({s['portal']})",
+                "source_name": s["name"],
+                "source_url": s["portal"],
                 "excerpt": f"{s['benefit']}. Eligibility: {s['eligibility']}",
             })
 
-    return citations[:5]
+    # Require actual official source_url on every citation
+    return [c for c in citations if str(c.get("source_url", "")).startswith("https://")][:4]
 
 
 def ask_rag_agronomist(
@@ -291,15 +296,15 @@ def ask_rag_agronomist(
             "model": "rag-evidence-guard",
             "citations": [],
             "answer": (
-                "Insufficient verified evidence in AgriSync's indexed documents for this exact query. "
-                "Please contact Kisan Call Centre (1800-180-1551) or your nearest Krishi Vigyan Kendra (KVK)."
+                "Insufficient verified evidence in AgriSync's indexed official documents for this question. "
+                "Please consult your district Krishi Vigyan Kendra (https://kvk.icar.gov.in/) or Kisan Call Centre (1800-180-1551)."
             ),
             "retrieved_at": _now_iso(),
         }
 
     key = _load_gemini_key()
     if not key:
-        summary = "\n".join(f"- [{c['source']}]: {c['excerpt']}" for c in citations)
+        summary = "\n".join(f"- [{c['source_name']}]({c['source_url']}): {c['excerpt']}" for c in citations)
         return {
             "available": True,
             "model": "verified-retrieval-only",
@@ -314,9 +319,8 @@ def ask_rag_agronomist(
     prompt = (
         "You are AgriSync's Evidence-Grounded Indian Agricultural Assistant. "
         f"{lang_instr} "
-        "STRICT RULES: Use ONLY the VERIFIED CITATIONS below. Separate 'Verified Information' from 'General Guidance'. "
-        "Never invent prices, schemes, or chemical dosages not present in the citations. If evidence is missing, state it clearly.\n\n"
-        f"FARM PROFILE: {json.dumps(farm)}\n\n"
+        "STRICT RULES: Use ONLY the VERIFIED CITATIONS below. Do NOT recommend chemical pesticide dosages or fertilizer quantities not explicitly verified in the citations. "
+        "Include the official source URL for every claim. If evidence is insufficient, say so.\n\n"
         f"VERIFIED CITATIONS:\n{json.dumps(citations, indent=2)}\n\n"
         f"FARMER QUESTION: {question}"
     )
@@ -346,7 +350,7 @@ def ask_rag_agronomist(
         except Exception:
             continue
 
-    summary = "\n".join(f"- [{c['source']}]: {c['excerpt']}" for c in citations)
+    summary = "\n".join(f"- {c['source_name']} ({c['source_url']}): {c['excerpt']}" for c in citations)
     return {
         "available": True,
         "model": "verified-retrieval-fallback",

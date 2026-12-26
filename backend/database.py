@@ -246,3 +246,22 @@ def save_chat_log(question: str, answer: str, model: str, user_id: Optional[int]
         return int(cur.lastrowid)
     finally:
         conn.close()
+
+
+def get_farm_by_id(farm_id: int, user_id: int, db_path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute("SELECT * FROM farms WHERE id = ? AND user_id = ?", (farm_id, user_id)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def delete_farm(farm_id: int, user_id: int, db_path: Optional[Path] = None) -> bool:
+    conn = get_connection(db_path)
+    try:
+        cur = conn.execute("DELETE FROM farms WHERE id = ? AND user_id = ?", (farm_id, user_id))
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()

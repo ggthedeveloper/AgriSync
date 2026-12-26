@@ -10,6 +10,10 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
+PBKDF2_ITERATIONS = 600_000
+MAX_JSON_BODY_BYTES = 262_144  # 256 KB
+MAX_IMAGE_BODY_BYTES = 3_145_728  # 3 MB
+
 
 def _get_session_secret() -> bytes:
     env_secret = os.environ.get("AGRISYNC_SECRET")
@@ -26,16 +30,24 @@ def _get_session_secret() -> bytes:
 
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
-    return f"{base64.b64encode(salt).decode()}${base64.b64encode(dk).decode()}"
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${base64.b64encode(salt).decode()}${base64.b64encode(dk).decode()}"
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
     try:
-        salt_b64, dk_b64 = stored_hash.split("$", 1)
-        salt = base64.b64decode(salt_b64)
-        expected = base64.b64decode(dk_b64)
-        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
+        parts = stored_hash.split("$")
+        if len(parts) == 4 and parts[0] == "pbkdf2_sha256":
+            iterations = int(parts[1])
+            salt = base64.b64decode(parts[2])
+            expected = base64.b64decode(parts[3])
+        elif len(parts) == 2:
+            iterations = 120_000
+            salt = base64.b64decode(parts[0])
+            expected = base64.b64decode(parts[1])
+        else:
+            return False
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
         return hmac.compare_digest(actual, expected)
     except Exception:
         return False
@@ -55,7 +67,7 @@ def verify_session_token(token: str) -> Optional[Tuple[int, str]]:
         if base64.urlsafe_b64encode(decoded.encode("utf-8")).decode("ascii") != token:
             return None
         uid_s, phone, exp_s, sig = decoded.split(":", 3)
-        if int(exp_s) < int(time.time()):
+        if int(exp_s) <= int(time.time()):
             return None
         payload = f"{uid_s}:{phone}:{exp_s}".encode("utf-8")
         expected = hmac.new(_get_session_secret(), payload, hashlib.sha256).hexdigest()

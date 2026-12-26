@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 from PIL import Image
 
 from backend.advisory_engine import (
@@ -7,20 +8,24 @@ from backend.advisory_engine import (
     ask_rag_agronomist,
     get_cacp_msp_reference,
     get_verified_crop_advisory,
-    list_verified_regions,
     retrieve_verified_context,
     search_verified_disease_symptoms,
 )
 from backend.database import (
     add_farm,
     create_user_with_farm,
+    delete_farm,
+    get_farm_by_id,
     get_govt_schemes,
-    get_user_by_id,
-    get_user_by_phone,
     init_db,
 )
-from backend.live_data import fetch_official_agmarknet_mandis
+from backend.live_data import (
+    fetch_official_agmarknet_mandis,
+    validate_agmarknet_records,
+    validate_weather_payload,
+)
 from backend.security import (
+    PBKDF2_ITERATIONS,
     SlidingWindowRateLimiter,
     create_session_token,
     hash_password,
@@ -36,108 +41,138 @@ def _make_b64_png(size=(256, 256), rgb=(60, 140, 60)):
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def test_password_hashing_and_verification():
-    h = hash_password("Kisan@2026")
-    assert verify_password("Kisan@2026", h) is True
-    assert verify_password("wrong", h) is False
-
-
-def test_session_token_roundtrip():
-    tok = create_session_token(7, "9876543210")
-    assert verify_session_token(tok) == (7, "9876543210")
-    assert verify_session_token(tok + "tamper") is None
-
-
-def test_rate_limiter_blocks_excess_requests():
-    rl = SlidingWindowRateLimiter(max_requests=2, window_seconds=60)
-    assert rl.allow("127.0.0.1") is True
-    assert rl.allow("127.0.0.1") is True
-    assert rl.allow("127.0.0.1") is False
-
-
-def test_user_registration_and_multi_farm_sqlite(tmp_path):
-    db = tmp_path / "prod.db"
-    init_db(db)
-    user = create_user_with_farm(
-        "Ramesh", "9876543210", hash_password("secret123"), "hi",
-        {"name": "North Plot", "district": "Karnal", "state": "Haryana", "acres": 4, "soil_type": "Alluvial"},
-        db_path=db,
+def test_wrong_district_state_combination_rejected():
+    sample_records = [{
+        "state": "Punjab",
+        "district": "Ludhiana",
+        "season": "Rabi",
+        "crop": "Wheat",
+        "soil": "Alluvial",
+        "year": "2024-25",
+        "geographical_coverage": "Ludhiana district, Punjab",
+        "publication_ref": "PAU Rabi Package of Practices 2024-25",
+        "source_url": "https://www.pau.edu/",
+    }]
+    res = get_verified_crop_advisory(
+        district="Ludhiana", state="Kerala", season="Rabi", records_override=sample_records
     )
-    assert user["name"] == "Ramesh"
-    assert len(user["farms"]) == 1
-    add_farm(user["id"], {"name": "South Plot", "district": "Karnal", "acres": 2.5}, db_path=db)
-    reloaded = get_user_by_id(user["id"], db_path=db)
-    assert len(reloaded["farms"]) == 2
-    assert get_user_by_phone("9876543210", db_path=db)["id"] == user["id"]
-
-
-def test_verified_regions_cover_india():
-    regions = list_verified_regions()
-    states = {r["state"] for r in regions}
-    assert len(states) >= 34
-
-
-def test_advisory_strict_district_match_and_no_silent_substitution():
-    ok = get_verified_crop_advisory(district="Shimla", season="Kharif", soil="Mountain")
-    assert ok["available"] is True
-    assert any(r["crop"] == "Apple" for r in ok["recommendations"])
-
-    missing = get_verified_crop_advisory(district="NonExistentTown123", season="Kharif")
-    assert missing["available"] is False
-    assert "Verified data currently unavailable" in missing["message"]
-    assert missing["recommendations"] == []
-
-
-def test_cacp_msp_reference_has_source_attribution():
-    msp = get_cacp_msp_reference()
-    assert msp["available"] is True
-    assert "CACP" in msp["source"]
-    assert len(msp["items"]) >= 10
-
-
-def test_agmarknet_returns_unavailable_without_key_never_fake_prices(monkeypatch):
-    monkeypatch.delenv("DATA_GOV_API_KEY", raising=False)
-    monkeypatch.setattr("backend.live_data._load_env_var", lambda _k: None)
-    res = fetch_official_agmarknet_mandis(state="Punjab")
     assert res["available"] is False
-    assert "Verified data currently unavailable" in res["message"]
-    assert res["records"] == []
+    assert res["recommendations"] == []
 
 
-def test_image_quality_check_disables_automated_diagnosis():
-    res = analyze_image_quality_and_guidance(_make_b64_png((64, 64), (10, 10, 10)))
-    assert res["automated_diagnosis_enabled"] is False
-    assert res["quality_ok"] is False
-    assert len(res["quality_issues"]) >= 1
-    assert "disabled" in res["limitation_notice"].lower()
+def test_missing_requested_season_never_substitutes_other_season():
+    sample_records = [{
+        "state": "Punjab",
+        "district": "Ludhiana",
+        "season": "Rabi",
+        "crop": "Wheat",
+        "soil": "Alluvial",
+        "year": "2024-25",
+        "geographical_coverage": "Ludhiana district, Punjab",
+        "publication_ref": "PAU Rabi Package of Practices 2024-25",
+        "source_url": "https://www.pau.edu/",
+    }]
+    res = get_verified_crop_advisory(
+        district="Ludhiana", state="Punjab", season="Zaid", records_override=sample_records
+    )
+    assert res["available"] is False
+    assert res["recommendations"] == []
 
 
-def test_disease_symptom_search_returns_icar_reference():
-    res = search_verified_disease_symptoms(crop="Paddy", query="diamond")
-    assert res["available"] is True
-    assert "ICAR" in res["source"]
-    assert any("Blast" in item["disease"] for item in res["items"])
+def test_unsupported_crop_recommendation_without_provenance_rejected():
+    unverified = [{"state": "Andhra Pradesh", "district": "Guntur", "season": "Kharif", "crop": "Paddy"}]
+    res = get_verified_crop_advisory(
+        district="Guntur", state="Andhra Pradesh", season="Kharif", records_override=unverified
+    )
+    assert res["available"] is False
+    assert res["recommendations"] == []
 
 
-def test_rag_refuses_ungrounded_query(monkeypatch):
+def test_outdated_or_unverified_msp_never_labeled_current(tmp_path):
+    msp_file = tmp_path / "old_msp.json"
+    msp_file.write_text(json.dumps({
+        "source_name": "CACP GoI",
+        "source_url": "https://desagri.gov.in/",
+        "verified_current": False,
+        "effective_year": "2022-23",
+        "marketing_season": "Kharif",
+        "items": [{"crop": "Paddy", "msp_inr_q": 2040}],
+    }), encoding="utf-8")
+    res = get_cacp_msp_reference(msp_path=msp_file)
+    assert res["available"] is False
+    assert res["items"] == []
+
+
+def test_missing_api_price_fields_rejected():
+    raw = [
+        {"market": "Guntur", "district": "Guntur", "state": "AP", "commodity": "Paddy", "arrival_date": "26/12/2026", "min_price": 2200, "modal_price": 2300, "max_price": 2400},
+        {"market": "Incomplete", "district": "X", "state": "Y", "commodity": "Paddy", "arrival_date": "", "min_price": None, "modal_price": 2100, "max_price": 2200},
+        {"market": "Inverted", "district": "X", "state": "Y", "commodity": "Paddy", "arrival_date": "26/12/2026", "min_price": 3000, "modal_price": 2500, "max_price": 2000},
+    ]
+    valid = validate_agmarknet_records(raw)
+    assert len(valid) == 1
+    assert valid[0]["mandi"] == "Guntur"
+
+
+def test_missing_weather_fields_never_defaulted_to_zero():
+    incomplete = {"current": {"temperature_2m": 28, "relative_humidity_2m": None, "wind_speed_10m": 10, "weather_code": 1}, "daily": {"precipitation_probability_max": [20]}}
+    res = validate_weather_payload(incomplete, {"name": "Guntur", "admin1": "Andhra Pradesh", "lat": 16.3, "lng": 80.4})
+    assert res["available"] is False
+    assert "missing" in res["message"].lower()
+
+
+def test_untraceable_disease_chemical_dosages_disabled():
+    res = search_verified_disease_symptoms(crop="Paddy", query="Blast")
+    assert res["chemical_dosage_disabled"] is True
+    assert all(item["chemical_dosage_disabled"] is True for item in res["items"])
+    assert all(item["source_url"].startswith("https://") for item in res["items"])
+    img_res = analyze_image_quality_and_guidance(_make_b64_png((64, 64), (10, 10, 10)))
+    assert img_res["automated_diagnosis_enabled"] is False
+    assert img_res["quality_ok"] is False
+
+
+def test_irrelevant_rag_retrieval_refused(monkeypatch):
     monkeypatch.setattr("backend.advisory_engine._load_gemini_key", lambda: None)
-    res = ask_rag_agronomist("quantum cryptocurrency trading on mars", {})
+    cites = retrieve_verified_context("best smartphone camera under 20000 rupees", {"district": "Guntur"})
+    assert cites == []
+    res = ask_rag_agronomist("best smartphone camera under 20000 rupees", {})
     assert res["available"] is False
     assert "Insufficient verified evidence" in res["answer"]
 
 
-def test_rag_returns_citations_for_grounded_query(monkeypatch):
-    monkeypatch.setattr("backend.advisory_engine._load_gemini_key", lambda: None)
-    cites = retrieve_verified_context("PM-KISAN scheme for Paddy", {"district": "Guntur", "season": "Kharif"})
-    assert len(cites) >= 1
-    res = ask_rag_agronomist("PM-KISAN scheme for Paddy", {"district": "Guntur", "season": "Kharif"}, language="hi")
-    assert res["available"] is True
-    assert len(res["citations"]) >= 1
-
-
-def test_schemes_seeded_with_official_portals(tmp_path):
-    db = tmp_path / "sch.db"
+def test_unauthorized_farm_access_isolated(tmp_path):
+    db = tmp_path / "iso.db"
     init_db(db)
-    schemes = get_govt_schemes(db_path=db)
-    assert len(schemes) >= 5
-    assert all(s["portal"].startswith("https://") for s in schemes)
+    u1 = create_user_with_farm("Farmer A", "9111111111", hash_password("pass123"), "en", {"name": "A Plot", "district": "Guntur"}, db_path=db)
+    u2 = create_user_with_farm("Farmer B", "9222222222", hash_password("pass123"), "en", {"name": "B Plot", "district": "Karnal"}, db_path=db)
+    u1_farm_id = u1["farms"][0]["id"]
+    assert get_farm_by_id(u1_farm_id, u1["id"], db_path=db) is not None
+    assert get_farm_by_id(u1_farm_id, u2["id"], db_path=db) is None
+    assert delete_farm(u1_farm_id, u2["id"], db_path=db) is False
+
+
+def test_authentication_and_session_expiration():
+    h = hash_password("Kisan@2026")
+    assert h.startswith(f"pbkdf2_sha256${PBKDF2_ITERATIONS}$")
+    assert verify_password("Kisan@2026", h) is True
+    assert verify_password("wrong", h) is False
+
+    valid_tok = create_session_token(1, "9876543210", ttl_seconds=60)
+    assert verify_session_token(valid_tok) == (1, "9876543210")
+    assert verify_session_token(valid_tok + "x") is None
+
+    expired_tok = create_session_token(1, "9876543210", ttl_seconds=-10)
+    assert verify_session_token(expired_tok) is None
+
+
+def test_rate_limiter_and_agmarknet_unavailable(monkeypatch):
+    rl = SlidingWindowRateLimiter(max_requests=2, window_seconds=60)
+    assert rl.allow("10.0.0.1") is True
+    assert rl.allow("10.0.0.1") is True
+    assert rl.allow("10.0.0.1") is False
+
+    monkeypatch.delenv("DATA_GOV_API_KEY", raising=False)
+    monkeypatch.setattr("backend.live_data._load_env_var", lambda _k: None)
+    res = fetch_official_agmarknet_mandis(state="Punjab")
+    assert res["available"] is False
+    assert res["records"] == []

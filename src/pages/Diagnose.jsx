@@ -83,8 +83,8 @@ export default function Diagnose({ th, L, dImg, setDImg, dBusy, dRes, setDRes, f
                 <Bdg color={item.severity === "High" ? "#dc2626" : "#d97706"}>{item.crop}</Bdg>
               </div>
               <div style={{ fontSize: 13, color: th.sub, marginBottom: 4 }}><strong>Symptoms:</strong> {item.symptoms}</div>
-              <div style={{ fontSize: 13, color: th.tx, marginBottom: 4 }}><strong>Management (ICAR):</strong> {item.treatment}</div>
-              <div style={{ fontSize: 12, color: th.mt }}><strong>Organic IPM:</strong> {item.organic}</div>
+              <div style={{ fontSize: 13, color: th.tx, marginBottom: 4 }}><strong>Guidance:</strong> {item.management_guidance}</div>
+              <div style={{ fontSize: 12, color: th.mt }}><strong>Source:</strong> <a href={item.source_url} target="_blank" rel="noopener noreferrer" style={{ color: th.ac }}>{item.source_name} ↗</a></div>
             </div>
           ))
         )}

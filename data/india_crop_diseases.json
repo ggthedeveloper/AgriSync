@@ -5,52 +5,42 @@
     "disease": "Rice Leaf Blast (Magnaporthe oryzae)",
     "severity": "High",
     "symptoms": "Diamond or spindle-shaped gray-green lesions with dark brown borders on leaves.",
-    "treatment": "Spray Tricyclazole 75% WP @ 0.6 g/L water or Isoprothiolane 40% EC @ 1.5 mL/L. Avoid excess nitrogen top-dressing.",
-    "organic": "Apply Pseudomonas fluorescens @ 10 g/L foliar spray at early tillering."
+    "chemical_dosage_disabled": true,
+    "management_guidance": "Chemical dosage disabled pending CIB&RC label verification. Drain excess standing water, avoid excessive nitrogen top-dressing, and consult your district Krishi Vigyan Kendra (KVK) for approved local recommendations.",
+    "source_name": "ICAR-Indian Institute of Rice Research / DPPQS",
+    "source_url": "https://ppqs.gov.in/"
   },
   {
     "id": "brown_spot",
     "crop": "Paddy / Rice",
     "disease": "Brown Spot (Bipolaris oryzae)",
     "severity": "Moderate",
-    "symptoms": "Oval dark brown spots with yellow halo scattered across leaf blades, often linked to potassium deficiency.",
-    "treatment": "Spray Mancozeb 75% WP @ 2.5 g/L or Propiconazole 25% EC @ 1 mL/L; supplement MOP (Potash).",
-    "organic": "Seed treatment with Trichoderma viride @ 4 g/kg and foliar neem oil 3%."
+    "symptoms": "Oval dark brown spots with yellow halo scattered across leaf blades.",
+    "chemical_dosage_disabled": true,
+    "management_guidance": "Chemical dosage disabled pending CIB&RC label verification. Test soil potassium via Soil Health Card and contact Kisan Call Centre (1800-180-1551) or nearest KVK.",
+    "source_name": "DPPQS / ICAR KVK Portal",
+    "source_url": "https://kvk.icar.gov.in/"
   },
   {
     "id": "cotton_bacterial_blight",
     "crop": "Cotton",
     "disease": "Bacterial Leaf Blight (Xanthomonas citri)",
     "severity": "Moderate",
-    "symptoms": "Angular water-soaked dark lesions bounded by leaf veins turning black-brown.",
-    "treatment": "Spray Copper Oxychloride 50% WP @ 2.5 g/L + Streptocycline @ 0.1 g/L at 12-day intervals.",
-    "organic": "Remove infected lower leaves and spray Bacillus subtilis bio-formulation."
+    "symptoms": "Angular water-soaked dark lesions bounded by leaf veins turning dark brown.",
+    "chemical_dosage_disabled": true,
+    "management_guidance": "Chemical dosage disabled pending CIB&RC label verification. Remove heavily infected crop debris and consult your district KVK / State Agriculture Department.",
+    "source_name": "DPPQS / ICAR KVK Portal",
+    "source_url": "https://kvk.icar.gov.in/"
   },
   {
     "id": "wheat_yellow_rust",
     "crop": "Wheat",
     "disease": "Yellow / Stripe Rust (Puccinia striiformis)",
     "severity": "High",
-    "symptoms": "Bright yellow-orange pustules arranged in linear stripes along leaf veins.",
-    "treatment": "Spray Propiconazole 25% EC @ 1 mL/L or Tebuconazole 25.9% EC @ 1 mL/L immediately on first appearance.",
-    "organic": "Grow rust-resistant varieties (HD-2967, DBW-187) and monitor cool humid mornings."
-  },
-  {
-    "id": "early_blight",
-    "crop": "Tomato / Chilli / Potato",
-    "disease": "Early Blight (Alternaria solani)",
-    "severity": "Moderate",
-    "symptoms": "Concentric target-board dark rings surrounded by chlorotic yellow tissue.",
-    "treatment": "Spray Azoxystrobin + Difenoconazole @ 1 mL/L or Chlorothalonil @ 2 g/L.",
-    "organic": "Mulch soil surface and apply Copper soap / Neem extract 5 mL/L."
-  },
-  {
-    "id": "healthy_crop",
-    "crop": "General Crop",
-    "disease": "Healthy Leaf — No Major Pathology",
-    "severity": "Low",
-    "symptoms": "Uniform chlorophyll green coloration without necrotic lesions or fungal pustules.",
-    "treatment": "Continue balanced NPK fertigation and weekly pheromone/yellow sticky trap scouting.",
-    "organic": "Maintain vermicompost basal dose and drip moisture scheduling."
+    "symptoms": "Yellow-orange pustules arranged in linear stripes along leaf veins.",
+    "chemical_dosage_disabled": true,
+    "management_guidance": "Chemical dosage disabled pending CIB&RC label verification. Report suspected rust outbreaks immediately to your district agriculture officer or KVK.",
+    "source_name": "ICAR-IIWBR / DPPQS",
+    "source_url": "https://ppqs.gov.in/"
   }
 ]

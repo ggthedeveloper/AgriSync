@@ -67,10 +67,10 @@ export default function Advisor({ th, L, farm, fp, setFp, notify }) {
                 <Bdg color={th.ac}>{c.season} · {c.recommended_soil}</Bdg>
               </div>
               <div style={{ fontSize: 13, color: th.sub, marginBottom: 4 }}>
-                Benchmark Yield: <strong>{c.benchmark_yield_q_ha} q/ha</strong> · GoI MSP Reference: <strong>₹{c.goi_msp_inr_q}/q</strong> · Ref pH: {c.ph_reference}
+                Coverage: {c.geographical_coverage} · Year: {c.year}
               </div>
               <div style={{ fontSize: 12, color: th.mt, marginBottom: 8 }}>
-                Source: {c.source_institution} ({c.district}, {c.state})
+                Publication: {c.publication_ref} · <a href={c.source_url} target="_blank" rel="noopener noreferrer" style={{ color: th.ac }}>Official Source ↗</a>
               </div>
               <Btn outline onClick={() => { if (!fp.includes(c.crop)) setFp(p => [...p, c.crop]); notify(`${c.crop} added to Farm Plan`); }}>
                 Add to Farm Plan
