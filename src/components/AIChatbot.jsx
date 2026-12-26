@@ -52,7 +52,7 @@ export function AIChatbot({ lang = "en", th = {} }) {
   };
 
   return (
-    <div style={{ position: "fixed", bottom: open ? "0" : "160px", right: open ? "0" : "20px", zIndex: 999, width: open ? "min(380px, 100vw)" : "auto", fontFamily: "inherit" }}>
+    <div style={{ position: "fixed", bottom: open ? "0" : "160px", right: open ? "0" : "20px", zIndex: open ? 1100 : 999, width: open ? "min(380px, 100vw)" : "auto", fontFamily: "inherit" }}>
       <div style={{ width: open ? "100%" : "0", height: open ? "560px" : "0", background: th.bg || "#fff", borderRadius: "16px 16px 0 0", boxShadow: open ? "0 -4px 20px rgba(0,0,0,0.15)" : "none", display: "flex", flexDirection: "column", overflow: "hidden", transition: "all 0.25s" }}>
         <div style={{ background: "linear-gradient(135deg, #2ecc71, #27ae60)", color: "#fff", padding: "14px 16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

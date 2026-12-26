@@ -14,6 +14,16 @@ export default function AgriSync() {
 
   const login = (u, lang) => {
     S.set("user", u);
+    S.set("sub", "free");
+    S.set("farm", {
+      name: u.farm || `${u.name}'s Farm`,
+      loc: u.loc || "Guntur",
+      state: u.state || "",
+      acres: u.acres || "5",
+      soil: u.soil || "Black",
+      wsrc: u.wsrc || "Canal",
+      season: "Kharif",
+    });
     S.set("lang", lang || "en");
     setInitLang(lang || "en");
     setUser(u);
@@ -21,6 +31,9 @@ export default function AgriSync() {
 
   const logout = () => {
     S.del("user");
+    S.del("farm");
+    S.del("auth_token");
+    S.del("sub");
     setUser(null);
   };
 

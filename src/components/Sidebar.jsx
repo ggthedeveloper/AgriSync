@@ -12,7 +12,7 @@ const NAV = [
   { k:"hub",        icon:"cart",     lk:"navHub"    },
 ];
 
-export default function Sidebar({ th, L, nav, goTo, sub, dark, onDark, onLogout, open, onClose }) {
+export default function Sidebar({ th, L, nav, goTo, sub, user, farm, dark, onDark, onLogout, open, onClose }) {
   const plan = PLANS[sub] || PLANS.free;
 
   return (
@@ -50,14 +50,14 @@ export default function Sidebar({ th, L, nav, goTo, sub, dark, onDark, onLogout,
           {/* User card */}
           <div style={{ background:"rgba(255,255,255,0.08)", borderRadius:12, padding:"10px 12px" }}>
             <div style={{ display:"flex", gap:3, alignItems:"center", marginBottom:4 }}>
-              <div style={{ width:28, height:28, borderRadius:8, background:"#16a34a", display:"flex", alignItems:"center", justifyContent:"center", fontSize:13, fontWeight:700, color:"#fff" }}>G</div>
+              <div style={{ width:28, height:28, borderRadius:8, background:"#16a34a", display:"flex", alignItems:"center", justifyContent:"center", fontSize:13, fontWeight:700, color:"#fff" }}>{(user?.name || "F")[0].toUpperCase()}</div>
               <div style={{ marginLeft:6 }}>
-                <div style={{ fontSize:13, fontWeight:700, color:"#fff" }}>Gaurav</div>
-                <div style={{ fontSize:11, color:"rgba(255,255,255,0.5)" }}>Gaurav's Farm · Guntur</div>
+                <div style={{ fontSize:13, fontWeight:700, color:"#fff" }}>{user?.name || "Farmer"}</div>
+                <div style={{ fontSize:11, color:"rgba(255,255,255,0.5)" }}>{farm?.name || "My Farm"} · {farm?.loc || ""}</div>
               </div>
             </div>
             <div style={{ background:plan.color+"33", borderRadius:6, padding:"3px 8px", display:"inline-block" }}>
-              <span style={{ fontSize:11, color:plan.color, fontWeight:700 }}>⭐ {sub.charAt(0).toUpperCase()+sub.slice(1)} Plan</span>
+              <span style={{ fontSize:11, color:plan.color, fontWeight:700 }}>Verified Mode</span>
             </div>
           </div>
         </div>

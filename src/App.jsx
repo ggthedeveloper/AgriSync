@@ -131,10 +131,8 @@ export default function App({ user, onLogout, initLang }) {
   };
 
   const goTo = key => {
-    const al = PAGEPLANS[key] || PORDER;
-    const si = PORDER.indexOf(sub);
-    if (al.some(p => PORDER.indexOf(p) <= si)) { setNav(key); setSideOpen(false); return; }
-    setPayM(al[0]);
+    setNav(key);
+    setSideOpen(false);
   };
 
   const toggleDark = () => { const v = !dark; setDark(v); S.set("dark", v); };
@@ -343,7 +341,7 @@ export default function App({ user, onLogout, initLang }) {
       `}</style>
 
       {/* Sidebar */}
-      <Sidebar th={th} L={L} nav={nav} goTo={goTo} sub={sub} dark={dark} onDark={toggleDark} onLogout={onLogout} open={sideOpen} onClose={() => setSideOpen(false)} />
+      <Sidebar th={th} L={L} nav={nav} goTo={goTo} sub={sub} user={user} farm={farm} dark={dark} onDark={toggleDark} onLogout={onLogout} open={sideOpen} onClose={() => setSideOpen(false)} />
 
       {/* ── TOPBAR ── */}
       <div style={{ background:th.topbar, height:58, display:"flex", alignItems:"center", justifyContent:"space-between", padding:"0 14px", position:"sticky", top:0, zIndex:200, boxShadow:"0 2px 16px rgba(0,0,0,0.25)" }}>
