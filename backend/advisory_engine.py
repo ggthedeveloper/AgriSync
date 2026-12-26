@@ -5,35 +5,50 @@ import io
 import json
 import os
 import re
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from PIL import Image
 
 try:
-    from backend.config import DATA_DIR, GEMINI_MODELS, UNAVAILABLE_MSG
+    from backend.config import DATA_DIR, UNAVAILABLE_MSG
 except ImportError:
-    from config import DATA_DIR, GEMINI_MODELS, UNAVAILABLE_MSG
+    from config import DATA_DIR, UNAVAILABLE_MSG
 
+MAX_SCHEME_VERIFICATION_AGE_DAYS = 90
+SUPPORTED_CROPS = {"rice", "cotton", "wheat"}
+UNSUPPORTED_CROPS = {
+    "tomato", "potato", "onion", "mango", "banana", "apple", "sugarcane", "maize",
+    "chilli", "soybean", "groundnut", "mustard", "bajra", "jowar", "turmeric", "ginger",
+    "tea", "coffee", "cardamom", "coconut", "brinjal", "okra", "paddy-unsupported-test",
+    "टमाटर", "आलू", "प्याज", "आम", "केला", "सेब", "गन्ना", "मक्का", "मिर्च", "सोयाबीन", "मूंगफली", "सरसों", "बाजरा",
+}
 STOPWORDS = {
     "the", "and", "for", "with", "that", "this", "what", "when", "where", "which",
     "how", "can", "should", "from", "about", "into", "your", "have", "best", "crop",
-    "farm", "farming", "india", "indian", "please", "tell", "give", "need",
+    "farm", "farming", "india", "indian", "please", "tell", "give", "need", "help",
+    "क्या", "कैसे", "कब", "में", "के", "की", "का", "को", "से", "है", "हैं", "और", "बताएं", "दें",
 }
+GENERIC_NON_EVIDENCE_TOKENS = {"water", "soil", "rain", "weather", "price", "loan", "subsidy", "market"}
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _is_specific_doc_url(url: str) -> bool:
+    if not isinstance(url, str) or not url.startswith("https://"):
+        return False
+    rest = url[len("https://"):]
+    return "/" in rest and len(rest.split("/", 1)[1].strip("/")) > 0
+
+
 def _has_valid_provenance(rec: Dict[str, Any]) -> bool:
     required = ("source_url", "publication_ref", "year", "geographical_coverage", "state", "district", "season", "crop")
     for k in required:
-        val = str(rec.get(k) or "").strip()
-        if not val:
+        if not str(rec.get(k) or "").strip():
             return False
     return str(rec.get("source_url", "")).startswith("https://")
 
@@ -46,13 +61,6 @@ def load_verified_advisory_records() -> List[Dict[str, Any]]:
     return [r for r in raw if isinstance(r, dict) and _has_valid_provenance(r)]
 
 
-def _is_specific_doc_url(url: str) -> bool:
-    if not isinstance(url, str) or not url.startswith("https://"):
-        return False
-    rest = url[len("https://"):]
-    return "/" in rest and len(rest.split("/", 1)[1].strip("/")) > 0
-
-
 def load_diseases() -> List[Dict[str, Any]]:
     p = DATA_DIR / "india_crop_diseases.json"
     if not p.is_file():
@@ -62,26 +70,72 @@ def load_diseases() -> List[Dict[str, Any]]:
         d for d in items
         if isinstance(d, dict)
         and _is_specific_doc_url(str(d.get("source_url", "")))
-        and d.get("publication_date") and d.get("effective_year") and d.get("geographical_coverage")
+        and str(d.get("publication_date") or "").strip()
+        and str(d.get("effective_year") or "").strip()
+        and str(d.get("geographical_coverage") or "").strip()
     ]
 
 
-def load_schemes(schemes_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+def load_hindi_glossary(glossary_path: Optional[Path] = None) -> Dict[str, str]:
+    p = glossary_path or (DATA_DIR / "agri_glossary_hi_en.json")
+    if not p.is_file():
+        return {}
+    raw = json.loads(p.read_text(encoding="utf-8"))
+    return {str(k).strip().lower(): str(v).strip().lower() for k, v in raw.items() if str(k).strip() and str(v).strip()}
+
+
+def _has_valid_chunk_metadata(c: Dict[str, Any]) -> bool:
+    if not isinstance(c, dict):
+        return False
+    required = ("doc_id", "doc_title", "publication_date", "effective_year", "supported_crop", "geographical_coverage", "source_url", "text")
+    for k in required:
+        if not str(c.get(k) or "").strip():
+            return False
+    if not isinstance(c.get("page_number"), int) or c["page_number"] < 1:
+        return False
+    if not _is_specific_doc_url(str(c["source_url"])):
+        return False
+    return len(str(c["text"])) >= 40
+
+
+def load_doc_chunks(chunks_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    p = chunks_path or (DATA_DIR / "doc_chunks.json")
+    if not p.is_file():
+        return []
+    items = json.loads(p.read_text(encoding="utf-8"))
+    return [c for c in items if _has_valid_chunk_metadata(c)]
+
+
+def load_schemes(schemes_path: Optional[Path] = None, max_age_days: int = MAX_SCHEME_VERIFICATION_AGE_DAYS) -> List[Dict[str, Any]]:
     p = schemes_path or (DATA_DIR / "india_govt_schemes.json")
     if not p.is_file():
         return []
     items = json.loads(p.read_text(encoding="utf-8"))
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    now_dt = datetime.now(timezone.utc)
+    today = now_dt.strftime("%Y-%m-%d")
     fresh = []
     for s in items:
         if not isinstance(s, dict):
             continue
-        if not s.get("verified_fresh"):
+        if s.get("verified_fresh") is not True:
             continue
-        eff_until = str(s.get("effective_until") or "")
-        if eff_until and eff_until < today:
+        eff_from = str(s.get("effective_from") or "").strip()
+        eff_until = str(s.get("effective_until") or "").strip()
+        if not eff_from or not eff_until:
             continue
-        if _is_specific_doc_url(str(s.get("portal", ""))) and s.get("last_verified_at"):
+        if eff_from > today or eff_until < today:
+            continue
+        last_ver = str(s.get("last_verified_at") or "").strip()
+        try:
+            ver_dt = datetime.fromisoformat(last_ver.replace("Z", "+00:00"))
+            if ver_dt.tzinfo is None:
+                ver_dt = ver_dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+        age_days = (now_dt - ver_dt).total_seconds() / 86400.0
+        if age_days < 0 or age_days > max_age_days:
+            continue
+        if _is_specific_doc_url(str(s.get("portal", ""))):
             fresh.append(s)
     return fresh
 
@@ -91,30 +145,17 @@ def get_verified_schemes_response(schemes_path: Optional[Path] = None) -> Dict[s
     if not fresh:
         return {
             "available": False,
-            "message": f"{UNAVAILABLE_MSG} Scheme guideline documents could not be freshly verified against live official portals.",
+            "message": f"{UNAVAILABLE_MSG} Scheme guideline documents are unverified or older than {MAX_SCHEME_VERIFICATION_AGE_DAYS} days.",
             "schemes": [],
             "retrieved_at": _now_iso(),
         }
     return {
         "available": True,
         "source": "Verified Government of India Scheme Guidelines",
+        "max_verification_age_days": MAX_SCHEME_VERIFICATION_AGE_DAYS,
         "schemes": fresh,
         "retrieved_at": _now_iso(),
     }
-
-
-def load_doc_chunks(chunks_path: Optional[Path] = None) -> List[Dict[str, Any]]:
-    p = chunks_path or (DATA_DIR / "doc_chunks.json")
-    if not p.is_file():
-        return []
-    items = json.loads(p.read_text(encoding="utf-8"))
-    return [
-        c for c in items
-        if isinstance(c, dict)
-        and isinstance(c.get("page_number"), int)
-        and _is_specific_doc_url(str(c.get("source_url", "")))
-        and len(str(c.get("text", ""))) >= 40
-    ]
 
 
 def list_verified_regions() -> List[Dict[str, str]]:
@@ -272,19 +313,32 @@ def search_verified_disease_symptoms(crop: str = "", query: str = "") -> Dict[st
     }
 
 
-def _load_gemini_key() -> Optional[str]:
-    if os.environ.get("GEMINI_API_KEY"):
-        return os.environ["GEMINI_API_KEY"].strip()
-    env_path = Path(__file__).resolve().parent / ".env"
-    if env_path.is_file():
-        for line in env_path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            if k.strip() == "GEMINI_API_KEY":
-                return v.strip().strip('"').strip("'")
-    return None
+def tokenize_bilingual_query(question: str, glossary: Optional[Dict[str, str]] = None) -> Tuple[List[str], List[str], bool]:
+    raw_tokens = re.findall(r"[0-9a-zA-Z\u0900-\u097F\-]+", (question or "").lower())
+    gloss = glossary if glossary is not None else load_hindi_glossary()
+    mapped: List[str] = []
+    unmapped_hi: List[str] = []
+    has_unsupported_crop = False
+
+    for tok in raw_tokens:
+        if tok in STOPWORDS or len(tok) < 2:
+            continue
+        if tok in UNSUPPORTED_CROPS:
+            has_unsupported_crop = True
+            continue
+        if any("\u0900" <= ch <= "\u097F" for ch in tok):
+            if tok in gloss:
+                en = gloss[tok]
+                if en in UNSUPPORTED_CROPS:
+                    has_unsupported_crop = True
+                else:
+                    mapped.append(en)
+            else:
+                unmapped_hi.append(tok)
+        elif len(tok) >= 4:
+            mapped.append(tok)
+
+    return list(dict.fromkeys(mapped)), unmapped_hi, has_unsupported_crop
 
 
 def retrieve_verified_context(
@@ -292,21 +346,33 @@ def retrieve_verified_context(
     farm: Dict[str, Any],
     chunks_override: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
-    tokens = {
-        t for t in re.findall(r"[a-z0-9\-]+", (question or "").lower())
-        if len(t) >= 4 and t not in STOPWORDS
-    }
-    if not tokens:
+    tokens, unmapped_hi, has_unsupported_crop = tokenize_bilingual_query(question)
+    if has_unsupported_crop or not tokens:
+        return []
+
+    # Never match purely generic single-word queries or queries with unmapped Hindi when no supported domain pair exists
+    non_generic = [t for t in tokens if t not in GENERIC_NON_EVIDENCE_TOKENS]
+    if len(non_generic) < 2:
+        return []
+    if unmapped_hi and len(non_generic) < 2:
         return []
 
     chunks = chunks_override if chunks_override is not None else load_doc_chunks()
+    requested_crops = {t for t in non_generic if t in SUPPORTED_CROPS}
+
     scored = []
     for c in chunks:
+        if not _has_valid_chunk_metadata(c):
+            continue
+        # Strict crop scope: never return rice/cotton pages when wheat is requested, etc.
+        if requested_crops and c["supported_crop"].lower() not in requested_crops:
+            continue
+
         text_low = c["text"].lower()
         title_low = c["doc_title"].lower()
-        matched = [tok for tok in tokens if tok in text_low or tok in title_low]
-        if len(matched) >= 2:
-            # Prefer passages with higher distinct token overlap and density
+        matched = [tok for tok in non_generic if tok in text_low or tok in title_low]
+        specific_hits = [tok for tok in matched if tok not in SUPPORTED_CROPS]
+        if len(matched) >= 2 and (len(specific_hits) >= 1 or requested_crops):
             score = len(matched) * 10 + sum(text_low.count(tok) for tok in matched)
             scored.append((score, matched, c))
 
@@ -319,6 +385,8 @@ def retrieve_verified_context(
         excerpt = raw_txt[start:start + 360].strip()
         citations.append({
             "source_name": c["doc_title"],
+            "supported_crop": c["supported_crop"],
+            "geographical_coverage": c["geographical_coverage"],
             "page_number": c["page_number"],
             "publication_date": c["publication_date"],
             "effective_year": c["effective_year"],
@@ -337,49 +405,38 @@ def ask_rag_agronomist(
     if not citations:
         return {
             "available": False,
+            "evidence_only": True,
+            "supported_crops": sorted(SUPPORTED_CROPS),
             "model": "rag-evidence-guard",
             "citations": [],
             "answer": (
-                "Insufficient verified evidence in AgriSync's downloaded official PDF passages for this question. "
+                "Insufficient verified evidence in AgriSync's downloaded DPPQS IPM packages (Rice, Cotton, Wheat only). "
                 "Please consult your district Krishi Vigyan Kendra (https://kvk.icar.gov.in/) or Kisan Call Centre (1800-180-1551)."
             ),
             "retrieved_at": _now_iso(),
         }
 
-    # Extractive source-grounded answer built directly from retrieved PDF pages
+    # Extractive, source-grounded answer verbatim from verified PDF passages (no unrestricted LLM generation or unreviewed translation)
     extractive_lines = [
-        f"- [{c['source_name']}, Page {c['page_number']} ({c['publication_date']})]: \"{c['excerpt']}\" ({c['source_url']})"
+        f"- [{c['source_name']}, Page {c['page_number']} | Published: {c['publication_date']} | Effective Year: {c['effective_year']} | Coverage: {c['geographical_coverage']}]: \"{c['excerpt']}\" ({c['source_url']})"
         for c in citations
     ]
-    extractive_answer = "Extractive Verified Document Passages:\n" + "\n".join(extractive_lines)
-
-    key = _load_gemini_key()
-    if not key or language == "en":
-        return {
-            "available": True,
-            "model": "extractive-pdf-rag",
-            "citations": citations,
-            "answer": extractive_answer,
-            "retrieved_at": _now_iso(),
-        }
-
-    # Multilingual phrasing strictly constrained to extracted passages
-    prompt = (
-        f"Translate and summarize ONLY the following verified document passages into language '{language}'. "
-        "Do NOT add any external advice, pesticide dosages, or facts not present in the passages. Preserve page numbers and URLs.\n\n"
-        f"{extractive_answer}"
+    limitation = (
+        "Verified Hindi translation is unavailable. Displaying the original verified English document passages verbatim with exact page references so no translation errors or extra recommendations are introduced.\n\n"
+        if language and language != "en" else ""
     )
-    body = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
-    for model_name in GEMINI_MODELS:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
-        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
-            if text:
-                return {"available": True, "model": f"{model_name} (Extractive-RAG)", "citations": citations, "answer": text, "retrieved_at": _now_iso()}
-        except Exception:
-            continue
-
-    return {"available": True, "model": "extractive-pdf-rag", "citations": citations, "answer": extractive_answer, "retrieved_at": _now_iso()}
+    answer = (
+        f"{limitation}"
+        "Verified Document Evidence Only (General National IPM Package — not district-specific advice):\n"
+        + "\n".join(extractive_lines)
+    )
+    return {
+        "available": True,
+        "evidence_only": True,
+        "supported_crops": sorted(SUPPORTED_CROPS),
+        "language_limitation": limitation.strip() if limitation else "",
+        "model": "extractive-pdf-rag",
+        "citations": citations,
+        "answer": answer,
+        "retrieved_at": _now_iso(),
+    }

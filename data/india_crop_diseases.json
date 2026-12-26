@@ -7,9 +7,9 @@
     "symptoms": "Spindle-shaped lesions with grayish center and brown margin on leaves.",
     "chemical_dosage_disabled": true,
     "management_guidance": "Chemical dosages are disabled pending CIB&RC label verification. Follow DPPQS Rice IPM sanitation and consult your district KVK before applying any fungicide.",
-    "publication_date": "2014-01-01",
-    "effective_year": "DPPQS IPM Package",
-    "geographical_coverage": "Rice-growing regions of India",
+    "publication_date": "2014",
+    "effective_year": "unknown",
+    "geographical_coverage": "India (General National IPM Package)",
     "source_name": "DPPQS AESA-based IPM Package for Rice",
     "source_url": "https://ppqs.gov.in/sites/default/files/rice.pdf"
   },
@@ -21,9 +21,9 @@
     "symptoms": "Angular water-soaked spots on leaves turning dark brown to black along veins.",
     "chemical_dosage_disabled": true,
     "management_guidance": "Chemical dosages are disabled pending CIB&RC label verification. Follow DPPQS Cotton IPM field sanitation and consult your district KVK.",
-    "publication_date": "2014-01-01",
-    "effective_year": "DPPQS IPM Package",
-    "geographical_coverage": "Cotton-growing regions of India",
+    "publication_date": "2014",
+    "effective_year": "unknown",
+    "geographical_coverage": "India (General National IPM Package)",
     "source_name": "DPPQS AESA-based IPM Package for Cotton",
     "source_url": "https://ppqs.gov.in/sites/default/files/cotton.pdf"
   },
@@ -35,9 +35,9 @@
     "symptoms": "Yellow-orange uredinial pustules arranged in narrow linear stripes between leaf veins.",
     "chemical_dosage_disabled": true,
     "management_guidance": "Chemical dosages are disabled pending CIB&RC label verification. Report suspected stripe rust immediately to your district agriculture officer or KVK.",
-    "publication_date": "2014-01-01",
-    "effective_year": "DPPQS IPM Package",
-    "geographical_coverage": "North-Western and Northern Hills wheat zones, India",
+    "publication_date": "2014",
+    "effective_year": "unknown",
+    "geographical_coverage": "India (General National IPM Package)",
     "source_name": "DPPQS AESA-based IPM Package for Wheat",
     "source_url": "https://ppqs.gov.in/sites/default/files/wheat.pdf"
   }

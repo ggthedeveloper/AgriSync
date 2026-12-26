@@ -13,7 +13,6 @@ from urllib.parse import parse_qs, urlparse
 
 try:
     from backend.advisory_engine import (
-        _load_gemini_key,
         analyze_image_quality_and_guidance,
         ask_rag_agronomist,
         get_cacp_msp_reference,
@@ -53,7 +52,6 @@ try:
     )
 except ImportError:
     from advisory_engine import (
-        _load_gemini_key,
         analyze_image_quality_and_guidance,
         ask_rag_agronomist,
         get_cacp_msp_reference,
@@ -142,7 +140,7 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
                     "sqlite_database": {"configured": True},
                     "open_meteo_weather": {"configured": True, "type": "Forecast/Analysis (Not official IMD alert)"},
                     "data_gov_agmarknet": {"configured": bool(_load_env_var("DATA_GOV_API_KEY"))},
-                    "gemini_rag": {"configured": bool(_load_gemini_key())},
+                    "extractive_pdf_rag": {"configured": True, "unrestricted_llm_generation": False, "translation_safety_enabled": True},
                     "icar_regional_reference": {"configured": True, "regions": len(list_verified_regions())},
                 },
             })

@@ -131,8 +131,7 @@ def test_untraceable_disease_chemical_dosages_disabled():
     assert img_res["quality_ok"] is False
 
 
-def test_irrelevant_rag_retrieval_refused(monkeypatch):
-    monkeypatch.setattr("backend.advisory_engine._load_gemini_key", lambda: None)
+def test_irrelevant_rag_retrieval_refused():
     cites = retrieve_verified_context("best smartphone camera under 20000 rupees", {"district": "Guntur"})
     assert cites == []
     res = ask_rag_agronomist("best smartphone camera under 20000 rupees", {})
@@ -242,3 +241,59 @@ def test_community_posts_and_health_logs_sqlite_persistence(tmp_path):
     add_health_log(u["id"], "120/80", "98", "2026-12-26", "PHC checkup", db_path=db)
     assert len(list_health_logs(u["id"], db_path=db)) == 1
     assert list_health_logs(99999, db_path=db) == []  # User isolation
+
+
+def test_hindi_bilingual_retrieval_and_unmapped_refusal():
+    from backend.advisory_engine import ask_rag_agronomist, tokenize_bilingual_query
+    tokens, unmapped, bad_crop = tokenize_bilingual_query("धान पत्ती ब्लास्ट प्रबंधन")
+    assert bad_crop is False
+    assert {"rice", "leaf", "blast", "management"}.issubset(set(tokens))
+    res = ask_rag_agronomist("धान पत्ती ब्लास्ट प्रबंधन", {}, language="hi")
+    assert res["available"] is True
+    assert res["evidence_only"] is True
+    assert all(c["supported_crop"] == "rice" and isinstance(c["page_number"], int) for c in res["citations"])
+    # Verified Hindi translation disabled -> explicit limitation & verbatim English passages preserved
+    assert "Verified Hindi translation is unavailable" in res["answer"]
+    assert res["model"] == "extractive-pdf-rag"
+
+
+def test_wrong_crop_and_unmapped_hindi_rejected():
+    from backend.advisory_engine import ask_rag_agronomist, retrieve_verified_context
+    # Unsupported crop in English and Hindi must return zero citations (never leak Rice IPM)
+    assert retrieve_verified_context("tomato early blight management", {}) == []
+    assert retrieve_verified_context("टमाटर रोग नियंत्रण", {}) == []
+    res = ask_rag_agronomist("टमाटर रोग प्रबंधन", {}, language="hi")
+    assert res["available"] is False
+    # Supported crop isolation: wheat rust must only return wheat citations
+    wheat_cites = retrieve_verified_context("wheat stripe rust", {})
+    assert len(wheat_cites) >= 1
+    assert all(c["supported_crop"] == "wheat" for c in wheat_cites)
+
+
+def test_document_metadata_validation_rejects_incomplete_chunks(tmp_path):
+    from backend.advisory_engine import load_doc_chunks
+    f = tmp_path / "chunks.json"
+    f.write_text(json.dumps([
+        {"doc_id": "d1", "doc_title": "Valid", "page_number": 2, "publication_date": "2014", "effective_year": "unknown", "supported_crop": "rice", "geographical_coverage": "India", "source_url": "https://ppqs.gov.in/sites/default/files/rice.pdf", "text": "x" * 60},
+        {"doc_id": "d2", "doc_title": "Missing Date", "page_number": 2, "publication_date": "", "effective_year": "unknown", "supported_crop": "rice", "geographical_coverage": "India", "source_url": "https://ppqs.gov.in/sites/default/files/rice.pdf", "text": "x" * 60},
+        {"doc_id": "d3", "doc_title": "Missing Crop", "page_number": 2, "publication_date": "2014", "effective_year": "unknown", "supported_crop": "", "geographical_coverage": "India", "source_url": "https://ppqs.gov.in/sites/default/files/rice.pdf", "text": "x" * 60},
+    ]), encoding="utf-8")
+    loaded = load_doc_chunks(chunks_path=f)
+    assert len(loaded) == 1 and loaded[0]["doc_id"] == "d1"
+
+
+def test_scheme_freshness_rejects_stale_verification_timestamp(tmp_path):
+    from backend.advisory_engine import load_schemes
+    f = tmp_path / "stale.json"
+    f.write_text(json.dumps([
+        {
+            "id": "pm_kisan",
+            "name": "PM-KISAN",
+            "effective_from": "2019-02-24",
+            "effective_until": "2029-03-31",
+            "last_verified_at": "2025-01-01T00:00:00+00:00",
+            "verified_fresh": True,
+            "portal": "https://pmkisan.gov.in/Documents/RevisedPMKISANOperationalGuidelines.pdf",
+        }
+    ]), encoding="utf-8")
+    assert load_schemes(schemes_path=f, max_age_days=90) == []
