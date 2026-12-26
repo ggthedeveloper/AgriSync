@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -13,9 +14,9 @@ import numpy as np
 from PIL import Image
 
 try:
-    from backend.config import DATA_DIR, UNAVAILABLE_MSG
+    from backend.config import DATA_DIR, GEMINI_MODELS, UNAVAILABLE_MSG
 except ImportError:
-    from config import DATA_DIR, UNAVAILABLE_MSG
+    from config import DATA_DIR, GEMINI_MODELS, UNAVAILABLE_MSG
 
 MAX_SCHEME_VERIFICATION_AGE_DAYS = 90
 SUPPORTED_CROPS = {"rice", "cotton", "wheat"}
@@ -382,6 +383,9 @@ def retrieve_verified_context(
         if requested_crops and c["supported_crop"].lower() not in requested_crops:
             continue
 
+        # Require explicit supported crop when querying chemical/spray terms; never guess crop
+        if not requested_crops and any(tok in {"spray", "pesticide", "pesticides", "fungicide", "insecticide", "dosage"} for tok in non_generic):
+            continue
         text_low = c["text"].lower()
         title_low = c["doc_title"].lower()
         matched = [tok for tok in non_generic if tok in text_low or tok in title_low]
@@ -414,6 +418,46 @@ def retrieve_verified_context(
     return citations
 
 
+def _load_gemini_key() -> Optional[str]:
+    if os.environ.get("GEMINI_API_KEY"):
+        return os.environ["GEMINI_API_KEY"].strip()
+    env_path = Path(__file__).resolve().parent / ".env"
+    if env_path.is_file():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == "GEMINI_API_KEY":
+                return v.strip().strip('"').strip("'")
+    return None
+
+
+def _call_gemini(prompt: str, timeout: int = 12) -> Optional[Tuple[str, str]]:
+    key = _load_gemini_key()
+    if not key:
+        return None
+    body = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
+    for model_name in GEMINI_MODELS:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            text = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+                .strip()
+            )
+            if text:
+                return text, model_name
+        except Exception:
+            continue
+    return None
+
+
 def _clean_pdf_passage(txt: str) -> str:
     cleaned = re.sub(r"INTEGRATED PEST MANAGEMENT PACKAGE FOR (RICE|COTTON|WHEAT)", "", txt, flags=re.IGNORECASE)
     cleaned = re.sub(r"AESA based IPM[^A-Za-z0-9]{0,6}(Wheat|Rice|Cotton)?", "", cleaned, flags=re.IGNORECASE)
@@ -439,10 +483,10 @@ def ask_rag_agronomist(
             "model": "greeting-assistant",
             "citations": [],
             "answer": (
-                f"Namaste! I'm your AgriSync Assistant. You can ask me about:\n"
+                f"Namaste! I'm your AgriSync AI Assistant. Ask me anything about:\n"
                 f"• Live weather{loc_note} (e.g. 'weather today')\n"
-                f"• Crop pests & diseases for Rice, Cotton, or Wheat (from DPPQS guides)\n"
-                f"• Farmer schemes like PM-KISAN, PMFBY, or KCC"
+                f"• Crop pests & diseases (DPPQS Rice, Cotton, Wheat guides)\n"
+                f"• Indian farmer schemes (PM-KISAN, PMFBY, KCC) or general questions"
             ),
             "retrieved_at": _now_iso(),
         }
@@ -455,118 +499,124 @@ def ask_rag_agronomist(
         except ImportError:
             from live_data import fetch_live_weather
         loc = str((farm or {}).get("loc") or (farm or {}).get("district") or "").strip()
-        if not loc:
-            return {
-                "available": False,
-                "model": "weather-assistant",
-                "citations": [],
-                "answer": "Please set your farm district in your profile to check live local weather.",
-                "retrieved_at": _now_iso(),
-            }
-        w = fetch_live_weather(loc, state=str((farm or {}).get("state") or ""))
-        if w.get("available"):
-            rain_tip = "Consider delaying spraying if rain is likely." if w.get("r", 0) > 40 else "Good dry conditions for routine field work."
-            return {
-                "available": True,
-                "model": "live-open-meteo",
-                "citations": [{
-                    "source_name": "Open-Meteo Forecast (Check IMD for alerts)",
-                    "page_number": 1,
-                    "source_url": "https://mausam.imd.gov.in/",
-                }],
-                "answer": (
-                    f"Live Weather in {w['loc']}, {w['state']}: {w['t']}°C ({w['c']}).\n"
-                    f"Humidity: {w['h']}% · Wind: {w['w']} km/h · Rain chance: {w['r']}%.\n"
-                    f"{rain_tip}"
-                ),
-                "retrieved_at": w["retrieved_at"],
-            }
+        if loc:
+            w = fetch_live_weather(loc, state=str((farm or {}).get("state") or ""))
+            if w.get("available"):
+                rain_tip = "Consider delaying spraying if rain is likely." if w.get("r", 0) > 40 else "Good dry conditions for routine field work."
+                return {
+                    "available": True,
+                    "model": "live-open-meteo",
+                    "citations": [{
+                        "source_name": "Open-Meteo Forecast (Check IMD for alerts)",
+                        "page_number": 1,
+                        "source_url": "https://mausam.imd.gov.in/",
+                    }],
+                    "answer": (
+                        f"Live Weather in {w['loc']}, {w['state']}: {w['t']}°C ({w['c']}).\n"
+                        f"Humidity: {w['h']}% · Wind: {w['w']} km/h · Rain chance: {w['r']}%.\n"
+                        f"{rain_tip}"
+                    ),
+                    "retrieved_at": w["retrieved_at"],
+                }
 
-    # 3. Scheme / public agricultural reference via live Wikimedia lookup (never leak wheat.pdf Foreword!)
-    is_scheme_q = bool(raw_low & SCHEME_QUERY_TOKENS)
-    if is_scheme_q:
-        try:
-            from backend.live_data import fetch_live_web_reference
-        except ImportError:
-            from live_data import fetch_live_web_reference
-        web_ref = fetch_live_web_reference(q_trim)
-        if web_ref:
-            return {
-                "available": True,
-                "evidence_only": True,
-                "model": "live-web-reference",
-                "citations": [{
-                    "source_name": web_ref["source_name"],
-                    "page_number": 1,
-                    "source_url": web_ref["source_url"],
-                }],
-                "answer": (
-                    f"{web_ref['summary']}\n\n"
-                    f"Official verification: Always confirm current eligibility and guidelines at https://pmkisan.gov.in/ , https://pmfby.gov.in/ , or https://www.myscheme.gov.in/."
-                ),
-                "retrieved_at": web_ref["retrieved_at"],
-            }
-        return {
-            "available": False,
-            "evidence_only": True,
-            "model": "scheme-freshness-guard",
-            "citations": [],
-            "answer": (
-                "Official farmer scheme PDFs could not be reached directly right now. "
-                "Check latest guidelines on https://pmkisan.gov.in/ , https://pmfby.gov.in/ , or call Kisan Call Centre (1800-180-1551)."
-            ),
-            "retrieved_at": _now_iso(),
-        }
-
-    # 4. Local DPPQS PDF RAG (Rice, Cotton, Wheat)
+    # 3. Check local DPPQS PDF RAG first
     citations = retrieve_verified_context(q_trim, farm)
-    if not citations:
-        # Try live web reference only for agricultural/supported topics; refuse non-agri queries
-        if any(k in q_trim.lower() for k in ("irrigation", "drip", "soil", "compost", "mulch", "vermicompost", "sprayer")):
-            try:
-                from backend.live_data import fetch_live_web_reference
-            except ImportError:
-                from live_data import fetch_live_web_reference
-            web_ref = fetch_live_web_reference(q_trim)
-            if web_ref:
+    if citations:
+        bullets = "\n".join(f"• (Page {c['page_number']}) {_clean_pdf_passage(c['excerpt'])}" for c in citations[:2])
+        if _load_gemini_key():
+            prompt = (
+                f"You are AgriSync's friendly agricultural assistant. Respond simply and clearly in language code '{language}'. "
+                "Summarize ONLY the verified DPPQS official passages below in 3 short bullet points for a farmer. Do NOT invent chemical dosages not in the passages.\n\n"
+                f"PASSAGES:\n{json.dumps(citations[:2], indent=2)}\n\nQUESTION: {q_trim}"
+            )
+            gem = _call_gemini(prompt)
+            if gem:
                 return {
                     "available": True,
                     "evidence_only": True,
-                    "model": "live-web-reference",
-                    "citations": [{
-                        "source_name": web_ref["source_name"],
-                        "page_number": 1,
-                        "source_url": web_ref["source_url"],
-                    }],
-                    "answer": f"{web_ref['summary']}\n\nNote: Consult your district KVK for local crop dosage & timing.",
-                    "retrieved_at": web_ref["retrieved_at"],
+                    "supported_crops": sorted(SUPPORTED_CROPS),
+                    "model": f"{gem[1]} (PDF-RAG)",
+                    "citations": citations[:2],
+                    "answer": gem[0],
+                    "retrieved_at": _now_iso(),
                 }
+        limitation = (
+            "Note: Verified Hindi translation is not available yet — showing the verified English DPPQS guide text below:\n\n"
+            if language and language != "en" else ""
+        )
+        return {
+            "available": True,
+            "evidence_only": True,
+            "supported_crops": sorted(SUPPORTED_CROPS),
+            "language_limitation": limitation.strip() if limitation else "",
+            "model": "extractive-pdf-rag",
+            "citations": citations[:2],
+            "answer": f"{limitation}From {citations[0]['source_name']} ({citations[0]['publication_date']}):\n{bullets}",
+            "retrieved_at": _now_iso(),
+        }
 
+    # 4. Chemical/pesticide dosage safety guard when no verified PDF citation exists
+    chemical_tokens = {"dosage", "ml/l", "g/l", "pesticide", "insecticide", "fungicide", "herbicide", "spray"}
+    if raw_low & chemical_tokens:
         return {
             "available": False,
             "evidence_only": True,
-            "supported_crops": sorted(SUPPORTED_CROPS),
-            "model": "rag-evidence-guard",
+            "model": "chemical-safety-guard",
             "citations": [],
             "answer": (
-                "I couldn't find verified guidance for that question. I can help with live weather, farmer schemes (PM-KISAN, PMFBY), or Rice/Cotton/Wheat pest management — or call Kisan Call Centre at 1800-180-1551."
+                "For crop safety, I cannot suggest unverified chemical pesticide dosages without an official DPPQS/CIB&RC label match for your crop. "
+                "Please consult your nearest Krishi Vigyan Kendra (https://kvk.icar.gov.in/) or call Kisan Call Centre at 1800-180-1551."
             ),
             "retrieved_at": _now_iso(),
         }
 
-    # Clean, user-friendly extractive summary from top retrieved PDF pages
-    bullets = "\n".join(f"• (Page {c['page_number']}) {_clean_pdf_passage(c['excerpt'])}" for c in citations[:2])
-    limitation = (
-        "Note: Verified Hindi translation is not available yet — showing the verified English DPPQS guide text below:\n\n"
-        if language and language != "en" else ""
+    # 5. Live Wikimedia reference lookup + Gemini clean response for Indian schemes, agriculture & general questions
+    web_cites: List[Dict[str, Any]] = []
+    web_ctx = ""
+    try:
+        from backend.live_data import fetch_live_web_reference
+    except ImportError:
+        from live_data import fetch_live_web_reference
+    web_ref = fetch_live_web_reference(q_trim)
+    if web_ref:
+        web_cites.append({
+            "source_name": web_ref["source_name"],
+            "page_number": 1,
+            "source_url": web_ref["source_url"],
+        })
+        web_ctx = f"\nVERIFIED WEB SUMMARY ({web_ref['source_url']}):\n{web_ref['summary']}"
+
+    prompt = (
+        f"You are AgriSync, a helpful, concise Indian assistant. Respond clearly in language code '{language}' in 2-4 simple sentences. "
+        "Do NOT invent unverified chemical pesticide dosages. For Indian government schemes, note to verify current rules at official govt portals."
+        f"{web_ctx}\n\nUSER QUESTION: {q_trim}"
     )
+    gem = _call_gemini(prompt)
+    if gem:
+        return {
+            "available": True,
+            "evidence_only": False,
+            "model": gem[1],
+            "citations": web_cites,
+            "answer": gem[0],
+            "retrieved_at": _now_iso(),
+        }
+
+    if web_ref:
+        return {
+            "available": True,
+            "evidence_only": True,
+            "model": "live-web-reference",
+            "citations": web_cites,
+            "answer": web_ref["summary"],
+            "retrieved_at": web_ref["retrieved_at"],
+        }
+
     return {
-        "available": True,
+        "available": False,
         "evidence_only": True,
-        "supported_crops": sorted(SUPPORTED_CROPS),
-        "language_limitation": limitation.strip() if limitation else "",
-        "model": "extractive-pdf-rag",
-        "citations": citations[:2],
-        "answer": f"{limitation}From {citations[0]['source_name']} ({citations[0]['publication_date']}):\n{bullets}",
+        "model": "rag-evidence-guard",
+        "citations": [],
+        "answer": "Could not reach AI service right now. Try again shortly or call Kisan Call Centre at 1800-180-1551.",
         "retrieved_at": _now_iso(),
     }
