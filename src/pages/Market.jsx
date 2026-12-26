@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { getJSON } from "../utils/api";
 import { SCHEMES, MANDIS } from "../data/constants";
 import { I } from "../components/Icons";
 import { Card, Modal, Btn, Bdg } from "../components/UI";
@@ -9,6 +10,11 @@ export default function Market({ th, L, notify }) {
   const [schM, setSchM] = useState(null);
   const [mandiM, setMandiM] = useState(null);
   const [applied, setApplied] = useState([]);
+  const [liveMandis, setLiveMandis] = useState([]);
+
+  useEffect(() => {
+    getJSON("/api/market/mandis").then(d => { if (d?.mandis) setLiveMandis(d.mandis); }).catch(() => {});
+  }, []);
 
   return (
     <div>
@@ -56,6 +62,17 @@ export default function Market({ th, L, notify }) {
       {mktTab === "prices" && (
         <div>
           <p style={{ fontSize:14,color:th.mt,marginBottom:12,marginTop:0 }}>{L.textLivePrices}</p>
+          {liveMandis.length > 0 && (
+            <Card th={th} style={{ marginBottom:12 }}>
+              <div style={{ fontWeight:700,fontSize:14,color:th.ac,marginBottom:8 }}>Live SQLite + ML 7-Day APMC Forecast (India)</div>
+              {liveMandis.slice(0, 5).map((lm, idx) => (
+                <div key={idx} style={{ display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:idx<4?`1px solid ${th.br}`:"none",fontSize:13 }}>
+                  <span><strong>{lm.mandi}</strong> ({lm.crop})</span>
+                  <span>₹{lm.modal_price}/q · ML: <strong>{lm.forecast?.outlook}</strong> (₹{lm.forecast?.projected_modal_inr})</span>
+                </div>
+              ))}
+            </Card>
+          )}
           <Card th={th} style={{ padding:0,overflow:"hidden" }}>
             <table style={{ width:"100%",borderCollapse:"collapse",fontSize:14 }}>
               <thead>
