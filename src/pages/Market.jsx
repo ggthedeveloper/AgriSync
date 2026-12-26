@@ -4,7 +4,7 @@ import { SCHEMES, MANDIS } from "../data/constants";
 import { I } from "../components/Icons";
 import { Card, Modal, Btn, Bdg } from "../components/UI";
 
-export default function Market({ th, L, notify }) {
+export default function Market({ th, L, notify, farm }) {
   const [mktTab, setMktTab] = useState("msp");
   const [mspM, setMspM] = useState(null);
   const [schM, setSchM] = useState(null);
@@ -13,7 +13,7 @@ export default function Market({ th, L, notify }) {
   const [liveMandis, setLiveMandis] = useState([]);
 
   useEffect(() => {
-    getJSON("/api/market/mandis").then(d => { if (d?.mandis) setLiveMandis(d.mandis); }).catch(() => {});
+    getJSON(`/api/market/mandis?loc=${encodeURIComponent(farm?.loc || "")}`).then(d => { if (d?.mandis) setLiveMandis(d.mandis); }).catch(() => {});
   }, []);
 
   return (
