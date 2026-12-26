@@ -196,3 +196,12 @@ def test_sqlite_mandis_prioritize_user_location(tmp_path):
     init_db(db)
     mandis = get_mandi_prices(loc="Shimla", db_path=db)
     assert mandis[0]["district"] == "Shimla"
+
+
+def test_official_agmarknet_handles_missing_key(monkeypatch):
+    from backend.live_data import fetch_official_agmarknet_mandis
+    monkeypatch.delenv("DATA_GOV_API_KEY", raising=False)
+    monkeypatch.setattr("backend.live_data._load_env_var", lambda _k: None)
+    res = fetch_official_agmarknet_mandis(state="Punjab")
+    assert res["live"] is False
+    assert "SQLite" in res["source"]
