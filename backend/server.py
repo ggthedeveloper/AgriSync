@@ -21,7 +21,7 @@ try:
         list_verified_regions,
         search_verified_disease_symptoms,
     )
-    from backend.config import DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
+    from backend.config import ALLOWED_ORIGINS, DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
     from backend.database import (
         add_farm,
         delete_farm,
@@ -54,7 +54,7 @@ except ImportError:
         list_verified_regions,
         search_verified_disease_symptoms,
     )
-    from config import DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
+    from config import ALLOWED_ORIGINS, DEFAULT_HOST, DEFAULT_PORT, ROOT_DIR
     from database import (
         add_farm,
         delete_farm,
@@ -99,7 +99,9 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:
         self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin", "")
+        allow_orig = "*" if "*" in ALLOWED_ORIGINS else (origin if origin in ALLOWED_ORIGINS else ALLOWED_ORIGINS[0])
+        self.send_header("Access-Control-Allow-Origin", allow_orig)
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.end_headers()
@@ -328,7 +330,9 @@ class AgriSyncHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin", "")
+        allow_orig = "*" if "*" in ALLOWED_ORIGINS else (origin if origin in ALLOWED_ORIGINS else ALLOWED_ORIGINS[0])
+        self.send_header("Access-Control-Allow-Origin", allow_orig)
         self.end_headers()
         self.wfile.write(raw)
 

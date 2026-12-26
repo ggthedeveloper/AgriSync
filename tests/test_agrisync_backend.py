@@ -122,7 +122,7 @@ def test_missing_weather_fields_never_defaulted_to_zero():
 
 
 def test_untraceable_disease_chemical_dosages_disabled():
-    res = search_verified_disease_symptoms(crop="Paddy", query="Blast")
+    res = search_verified_disease_symptoms(crop="Paddy", query="spindle-shaped")
     assert res["chemical_dosage_disabled"] is True
     assert all(item["chemical_dosage_disabled"] is True for item in res["items"])
     assert all(item["source_url"].startswith("https://") for item in res["items"])
@@ -176,3 +176,23 @@ def test_rate_limiter_and_agmarknet_unavailable(monkeypatch):
     res = fetch_official_agmarknet_mandis(state="Punjab")
     assert res["available"] is False
     assert res["records"] == []
+
+
+def test_chatbot_has_no_hardcoded_faq_or_fallback_answers():
+    from pathlib import Path
+    code = Path("src/components/AIChatbot.jsx").read_text(encoding="utf-8")
+    assert "faqResponses" not in code
+    assert "generateResponse" not in code
+    assert "Verified data currently unavailable" in code
+
+
+def test_schemes_and_diseases_require_specific_doc_urls_and_dates():
+    from backend.advisory_engine import _is_specific_doc_url, load_diseases, load_schemes
+    assert _is_specific_doc_url("https://pmkisan.gov.in/") is False
+    assert _is_specific_doc_url("https://pmkisan.gov.in/Documents/RevisedPMKISANOperationalGuidelines.pdf") is True
+    schemes = load_schemes()
+    diseases = load_diseases()
+    assert len(schemes) >= 4
+    assert len(diseases) >= 3
+    assert all(_is_specific_doc_url(s["portal"]) and s["publication_date"] and s["effective_year"] and s["geographical_coverage"] for s in schemes)
+    assert all(_is_specific_doc_url(d["source_url"]) and d["publication_date"] and d["effective_year"] and d["geographical_coverage"] for d in diseases)

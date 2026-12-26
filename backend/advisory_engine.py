@@ -46,12 +46,24 @@ def load_verified_advisory_records() -> List[Dict[str, Any]]:
     return [r for r in raw if isinstance(r, dict) and _has_valid_provenance(r)]
 
 
+def _is_specific_doc_url(url: str) -> bool:
+    if not isinstance(url, str) or not url.startswith("https://"):
+        return False
+    rest = url[len("https://"):]
+    return "/" in rest and len(rest.split("/", 1)[1].strip("/")) > 0
+
+
 def load_diseases() -> List[Dict[str, Any]]:
     p = DATA_DIR / "india_crop_diseases.json"
     if not p.is_file():
         return []
     items = json.loads(p.read_text(encoding="utf-8"))
-    return [d for d in items if isinstance(d, dict) and str(d.get("source_url", "")).startswith("https://")]
+    return [
+        d for d in items
+        if isinstance(d, dict)
+        and _is_specific_doc_url(str(d.get("source_url", "")))
+        and d.get("publication_date") and d.get("effective_year") and d.get("geographical_coverage")
+    ]
 
 
 def load_schemes() -> List[Dict[str, Any]]:
@@ -59,7 +71,12 @@ def load_schemes() -> List[Dict[str, Any]]:
     if not p.is_file():
         return []
     items = json.loads(p.read_text(encoding="utf-8"))
-    return [s for s in items if isinstance(s, dict) and str(s.get("portal", "")).startswith("https://")]
+    return [
+        s for s in items
+        if isinstance(s, dict)
+        and _is_specific_doc_url(str(s.get("portal", "")))
+        and s.get("publication_date") and s.get("effective_year") and s.get("geographical_coverage")
+    ]
 
 
 def list_verified_regions() -> List[Dict[str, str]]:

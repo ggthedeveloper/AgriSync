@@ -2,36 +2,41 @@
   {
     "id": "pm_kisan",
     "name": "PM-KISAN Samman Nidhi",
-    "benefit": "₹6,000 / year direct bank transfer in 3 equal installments",
-    "eligibility": "All landholding farmer families across India with valid Aadhaar & eKYC",
-    "portal": "https://pmkisan.gov.in/"
+    "benefit": "Rs. 6,000 per year in three equal four-monthly installments of Rs. 2,000 (subject to eKYC and land-seeding verification)",
+    "eligibility": "Landholding farmer families subject to exclusion criteria in PM-KISAN Operational Guidelines",
+    "publication_date": "2019-02-24",
+    "effective_year": "Ongoing (2024-25)",
+    "geographical_coverage": "All India (States and Union Territories)",
+    "portal": "https://pmkisan.gov.in/Documents/RevisedPMKISANOperationalGuidelines.pdf"
   },
   {
     "id": "pmfby",
     "name": "Pradhan Mantri Fasal Bima Yojana (PMFBY)",
-    "benefit": "Comprehensive crop loss insurance (2% Kharif, 1.5% Rabi, 5% commercial)",
-    "eligibility": "Loanee & non-loanee farmers cultivating notified crops",
-    "portal": "https://pmfby.gov.in/"
+    "benefit": "Actuarial crop insurance against non-preventable natural risks; farmer premium capped at 2% (Kharif), 1.5% (Rabi), and 5% (annual commercial/horticultural crops)",
+    "eligibility": "Farmers cultivating notified crops in notified areas",
+    "publication_date": "2020-02-01",
+    "effective_year": "Revamped Guidelines (2020-present)",
+    "geographical_coverage": "Participating Indian States and Union Territories",
+    "portal": "https://pmfby.gov.in/pdf/New%20Revised_Operational_Guidelines_of_PMFBY.pdf"
   },
   {
     "id": "kcc",
-    "name": "Kisan Credit Card (KCC)",
-    "benefit": "Short-term crop credit up to ₹3 lakh at 4% effective interest (with prompt repayment)",
-    "eligibility": "Owner-cultivators, tenant farmers, SHGs, and JLG farmers",
-    "portal": "https://www.myscheme.gov.in/schemes/kcc"
-  },
-  {
-    "id": "shc",
-    "name": "Soil Health Card (SHC)",
-    "benefit": "Free macro/micro-nutrient soil testing & crop-wise fertilizer dosage card",
-    "eligibility": "All farmers via district Krishi Vigyan Kendra (KVK) / agriculture office",
-    "portal": "https://soilhealth.dac.gov.in/"
+    "name": "Modified Interest Subvention Scheme for Kisan Credit Card (KCC)",
+    "benefit": "Short-term crop loan interest subvention subject to RBI/GoI Master Circular terms and prompt repayment rules",
+    "eligibility": "Eligible farmers per RBI Master Circular on Interest Subvention Scheme",
+    "publication_date": "2024-07-01",
+    "effective_year": "FY 2024-25",
+    "geographical_coverage": "All India",
+    "portal": "https://www.rbi.org.in/CommonPerson/english/Scripts/Notification.aspx?Id=2412"
   },
   {
     "id": "enam",
-    "name": "e-NAM (National Agriculture Market)",
-    "benefit": "Pan-India transparent electronic APMC auction & direct e-payment",
-    "eligibility": "Farmers registered with any e-NAM integrated APMC mandi",
-    "portal": "https://www.enam.gov.in/"
+    "name": "National Agriculture Market (e-NAM)",
+    "benefit": "Pan-India electronic trading portal linking participating APMC mandis for transparent price discovery",
+    "eligibility": "Farmers and FPOs registered at integrated e-NAM APMC mandis",
+    "publication_date": "2016-04-14",
+    "effective_year": "Ongoing",
+    "geographical_coverage": "Integrated APMC mandis across India",
+    "portal": "https://www.enam.gov.in/web/resources/enam-guidelines"
   }
 ]

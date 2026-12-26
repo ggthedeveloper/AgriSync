@@ -71,6 +71,9 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 name TEXT NOT NULL,
                 benefit TEXT NOT NULL,
                 eligibility TEXT NOT NULL,
+                publication_date TEXT NOT NULL DEFAULT '',
+                effective_year TEXT NOT NULL DEFAULT '',
+                geographical_coverage TEXT NOT NULL DEFAULT '',
                 portal TEXT NOT NULL
             );
 
@@ -94,10 +97,15 @@ def seed_schemes(conn: sqlite3.Connection) -> None:
     cur = conn.cursor()
     schemes_json = DATA_DIR / "india_govt_schemes.json"
     if schemes_json.is_file():
+        cur.execute("DELETE FROM govt_schemes")
         for item in json.loads(schemes_json.read_text(encoding="utf-8")):
             cur.execute(
-                "INSERT OR IGNORE INTO govt_schemes (id, name, benefit, eligibility, portal) VALUES (?, ?, ?, ?, ?)",
-                (item["id"], item["name"], item["benefit"], item["eligibility"], item["portal"]),
+                "INSERT INTO govt_schemes (id, name, benefit, eligibility, publication_date, effective_year, geographical_coverage, portal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    item["id"], item["name"], item["benefit"], item["eligibility"],
+                    item.get("publication_date", ""), item.get("effective_year", ""),
+                    item.get("geographical_coverage", ""), item["portal"],
+                ),
             )
     conn.commit()
 

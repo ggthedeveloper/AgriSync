@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: agrisync-backend
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 backend/server.py
+    envVars:
+      - key: AGRISYNC_DB_PATH
+        value: /var/data/agrisync.db
+      - key: AGRISYNC_SECRET
+        generateValue: true
+      - key: AGRISYNC_ALLOWED_ORIGINS
+        value: https://gg-agri-sync.vercel.app

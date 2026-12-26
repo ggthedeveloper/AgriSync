@@ -4,43 +4,41 @@
     "crop": "Paddy / Rice",
     "disease": "Rice Leaf Blast (Magnaporthe oryzae)",
     "severity": "High",
-    "symptoms": "Diamond or spindle-shaped gray-green lesions with dark brown borders on leaves.",
+    "symptoms": "Spindle-shaped lesions with grayish center and brown margin on leaves.",
     "chemical_dosage_disabled": true,
-    "management_guidance": "Chemical dosage disabled pending CIB&RC label verification. Drain excess standing water, avoid excessive nitrogen top-dressing, and consult your district Krishi Vigyan Kendra (KVK) for approved local recommendations.",
-    "source_name": "ICAR-Indian Institute of Rice Research / DPPQS",
-    "source_url": "https://ppqs.gov.in/"
-  },
-  {
-    "id": "brown_spot",
-    "crop": "Paddy / Rice",
-    "disease": "Brown Spot (Bipolaris oryzae)",
-    "severity": "Moderate",
-    "symptoms": "Oval dark brown spots with yellow halo scattered across leaf blades.",
-    "chemical_dosage_disabled": true,
-    "management_guidance": "Chemical dosage disabled pending CIB&RC label verification. Test soil potassium via Soil Health Card and contact Kisan Call Centre (1800-180-1551) or nearest KVK.",
-    "source_name": "DPPQS / ICAR KVK Portal",
-    "source_url": "https://kvk.icar.gov.in/"
+    "management_guidance": "Chemical dosages are disabled pending CIB&RC label verification. Follow DPPQS Rice IPM sanitation and consult your district KVK before applying any fungicide.",
+    "publication_date": "2014-01-01",
+    "effective_year": "DPPQS IPM Package",
+    "geographical_coverage": "Rice-growing regions of India",
+    "source_name": "DPPQS AESA-based IPM Package for Rice",
+    "source_url": "https://ppqs.gov.in/sites/default/files/rice.pdf"
   },
   {
     "id": "cotton_bacterial_blight",
     "crop": "Cotton",
-    "disease": "Bacterial Leaf Blight (Xanthomonas citri)",
+    "disease": "Bacterial Leaf Blight (Xanthomonas citri pv. malvacearum)",
     "severity": "Moderate",
-    "symptoms": "Angular water-soaked dark lesions bounded by leaf veins turning dark brown.",
+    "symptoms": "Angular water-soaked spots on leaves turning dark brown to black along veins.",
     "chemical_dosage_disabled": true,
-    "management_guidance": "Chemical dosage disabled pending CIB&RC label verification. Remove heavily infected crop debris and consult your district KVK / State Agriculture Department.",
-    "source_name": "DPPQS / ICAR KVK Portal",
-    "source_url": "https://kvk.icar.gov.in/"
+    "management_guidance": "Chemical dosages are disabled pending CIB&RC label verification. Follow DPPQS Cotton IPM field sanitation and consult your district KVK.",
+    "publication_date": "2014-01-01",
+    "effective_year": "DPPQS IPM Package",
+    "geographical_coverage": "Cotton-growing regions of India",
+    "source_name": "DPPQS AESA-based IPM Package for Cotton",
+    "source_url": "https://ppqs.gov.in/sites/default/files/cotton.pdf"
   },
   {
     "id": "wheat_yellow_rust",
     "crop": "Wheat",
     "disease": "Yellow / Stripe Rust (Puccinia striiformis)",
     "severity": "High",
-    "symptoms": "Yellow-orange pustules arranged in linear stripes along leaf veins.",
+    "symptoms": "Yellow-orange uredinial pustules arranged in narrow linear stripes between leaf veins.",
     "chemical_dosage_disabled": true,
-    "management_guidance": "Chemical dosage disabled pending CIB&RC label verification. Report suspected rust outbreaks immediately to your district agriculture officer or KVK.",
-    "source_name": "ICAR-IIWBR / DPPQS",
-    "source_url": "https://ppqs.gov.in/"
+    "management_guidance": "Chemical dosages are disabled pending CIB&RC label verification. Report suspected stripe rust immediately to your district agriculture officer or KVK.",
+    "publication_date": "2014-01-01",
+    "effective_year": "DPPQS IPM Package",
+    "geographical_coverage": "North-Western and Northern Hills wheat zones, India",
+    "source_name": "DPPQS AESA-based IPM Package for Wheat",
+    "source_url": "https://ppqs.gov.in/sites/default/files/wheat.pdf"
   }
 ]
