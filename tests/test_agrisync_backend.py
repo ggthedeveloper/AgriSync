@@ -69,3 +69,9 @@ def test_sqlite_mandi_crop_filter(tmp_path):
     paddy = get_mandi_prices(crop="Paddy", db_path=db)
     assert len(paddy) >= 2
     assert all(r["crop"].lower() == "paddy" for r in paddy)
+
+def test_sqlite_schemes_seeding(tmp_path):
+    db = tmp_path / "test.db"
+    init_db(db)
+    schemes = get_govt_schemes(db_path=db)
+    assert len(schemes) >= 5
