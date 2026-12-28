@@ -83,11 +83,7 @@ python3 -m pytest -v
 
 ---
 
-## 📚 Additional Documentation & Deployment
-- **API Reference:** [docs/API.md](docs/API.md)
-- **Datasets & Provenance:** [docs/DATASETS.md](docs/DATASETS.md)
-- **Deployment Guide:** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
-- **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
+
 
 ### Deployment Architecture
 - **Vercel (`vercel.json`):** Hosts **only** the static React/Vite frontend (`dist/`). It does **not** run the Python backend.
